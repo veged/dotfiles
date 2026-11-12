@@ -51,7 +51,7 @@ while (( $# > 0 )); do
   shift
 done
 
-require_commands jq npx fd git ugrep sd yq python3
+require_commands jq npx fd git ugrep sd yq python3 rsync
 
 mkdir -p \
   "$plugins_root_dir" \
@@ -578,14 +578,11 @@ prune_legacy_root_plugins "${managed_names[@]}"
 for plugin_name in "${managed_names[@]}"; do
   plugin_dir="$plugins_dir/$plugin_name"
   portable_plugin_path="$portable_plugins_dir/$plugin_name"
-  if [[ -L "$portable_plugin_path" ]]; then
-    if [[ "${portable_plugin_path:A}" != "${plugin_dir:A}" ]]; then
-      rm "$portable_plugin_path"
-      ln -s "$plugin_dir" "$portable_plugin_path"
-    fi
-  elif [[ ! -e "$portable_plugin_path" ]]; then
-    ln -s "$plugin_dir" "$portable_plugin_path"
-  fi
+  # Claude Code отвергает пакет, чей путь ведёт за пределы каталога marketplace, поэтому проекция — копия, а не ссылка.
+  # Служебные каталоги рабочей копии локального переопределения в неё не попадают.
+  [[ ! -L "$portable_plugin_path" ]] || rm "$portable_plugin_path"
+  rsync -a --delete --exclude .git --exclude node_modules --exclude .worktrees --exclude .DS_Store \
+    "$plugin_dir/" "$portable_plugin_path/"
 
   cursor_plugin_path="$cursor_plugins_dir/$plugin_name"
   [[ -f "$plugin_dir/.cursor-plugin/plugin.json" ]] || continue

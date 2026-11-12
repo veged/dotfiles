@@ -280,6 +280,8 @@ project_kit_dir="$home_dir/.codex/plugins/dotfiles-local/project-kit"
 agent_kit_dir="$home_dir/.codex/plugins/dotfiles-local/agent-kit"
 claude_marketplace_path="$home_dir/.agents/plugins/dotfiles-local/.claude-plugin/marketplace.json"
 cursor_project_kit="$home_dir/.cursor/plugins/local/project-kit"
+claude_plugins_dir="$home_dir/.agents/plugins/dotfiles-local/plugins"
+claude_project_kit="$claude_plugins_dir/project-kit"
 
 assert_path_exists "$plugin_dir/.codex-plugin/plugin.json" "plugin manifest"
 assert_path_exists "$plugin_dir/skills/alpha/SKILL.md" "alpha skill"
@@ -335,6 +337,10 @@ jq -e '.plugins[] | select(.name == "project-kit") | .source == "./plugins/proje
 jq -e '[.plugins[].name] | index("presentation-craft") == null' "$claude_marketplace_path" >/dev/null \
   || fail "incompatible legacy Claude manifest was published"
 assert_symlink_target "$cursor_project_kit" "$project_kit_dir" "Cursor project-kit projection"
+# Claude Code отвергает пакет, чей путь ведёт за пределы каталога marketplace: проекция должна быть копией.
+[[ -d "$claude_project_kit" && ! -L "$claude_project_kit" ]] \
+  || fail "Claude projection must be a real directory inside the marketplace"
+assert_path_exists "$claude_project_kit/tokens/colors.json" "Claude project-kit copy"
 
 jq -e '.name == "sample"' "$plugin_dir/.codex-plugin/plugin.json" >/dev/null
 jq -e '.repository == "https://github.com/example/source"' "$plugin_dir/.codex-plugin/plugin.json" >/dev/null
@@ -391,7 +397,18 @@ mkdir -p "$override_target/.codex-plugin"
 cp "$remote_src/.codex-plugin/plugin.json" "$override_target/.codex-plugin/plugin.json"
 rm -rf "$remote_plugin_dir"
 ln -s "$override_target" "$remote_plugin_dir"
+# Проекция Claude обновляется при каждом запуске и не тянет служебные каталоги рабочей копии.
+mkdir -p "$override_target/.git"
+print -r -- stale > "$claude_project_kit/tokens/colors.json"
+touch "$claude_project_kit/stale-file"
 PATH="$bin_dir:$PATH" HOME="$home_dir" zsh "$fixture_root/scripts/install-plugins"
 assert_symlink_target "$remote_plugin_dir" "$override_target" "remote plugin dev override preserved"
+diff -q "$claude_project_kit/tokens/colors.json" "$project_kit_dir/tokens/colors.json" >/dev/null \
+  || fail "Claude projection was not refreshed"
+assert_not_exists "$claude_project_kit/stale-file" "stale file in Claude projection"
+[[ -d "$claude_plugins_dir/remote-deck" && ! -L "$claude_plugins_dir/remote-deck" ]] \
+  || fail "Claude projection of a dev override must be a real directory"
+assert_path_exists "$claude_plugins_dir/remote-deck/.codex-plugin/plugin.json" "Claude copy of the dev override"
+assert_not_exists "$claude_plugins_dir/remote-deck/.git" "VCS directory in Claude projection"
 
 print "test-plugin-layering: ok"

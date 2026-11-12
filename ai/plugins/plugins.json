@@ -1,15 +1,15 @@
 {
   "cc-blender-skill": "RobLe3/cc-blender-skill#a2634b588e80265e796aa53f8ab178d75105c2af:plugin",
   "create-slidev-theme": {
-    "source": "ssh://ssh.sourcecraft.dev/veged/create-slidev-theme.git#1bc25b77c2da46a8466557b36fbf7332ac3ceb65"
+    "source": "ssh://ssh.sourcecraft.dev/veged/create-slidev-theme.git#bb594857f203a45341a3319fa391522caed920bf"
   },
   "dotfiles": "./ai/plugins/dotfiles",
-  "impeccable": "pbakaus/impeccable#a075d89bdbe60b2b00220cb0527fb5091e84215e",
-  "improve": "shadcn/improve#03369ee6d7cafbfcecc4346539b05b3dc0a603bb",
-  "lavish-axi": "kunchenguid/lavish-axi#a7ddbbaf585e101793938c6dacf8bb0c11e09003",
-  "mblode": "mblode/agent-skills#73c8a4cefccdc3c86c2395f92223a41ce5c72903",
+  "impeccable": "pbakaus/impeccable#abf5779cabc20147fd9c013fa4705088c200bf8a",
+  "improve": "shadcn/improve#cac56e1ebd3c279aa9153616cfeac7b174ab90f9",
+  "lavish-axi": "kunchenguid/lavish-axi#9bdc01e2e124fa7e2f7dbe71e2027fdfa9a1538c",
+  "mblode": "mblode/agent-skills#872bc83bdb6dd54a9ff456fbf1181beea6db7875",
   "ppp": "./ai/plugins/ppp",
-  "ponytail": "DietrichGebert/ponytail#16f29800fd2681bdf24f3eb4ccffe38be3baec6b",
+  "ponytail": "DietrichGebert/ponytail#84740e3d344b69b4a133201fa519eb37a62a2b2a",
   "presentation-craft": {
     "source": "ssh://ssh.sourcecraft.dev/veged/presentationcraft.git#906121405baee1bed94f7739d2c04a14b806646d"
   }
