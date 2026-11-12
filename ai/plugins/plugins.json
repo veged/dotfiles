@@ -1,4 +1,5 @@
 {
+  "cc-blender-skill": "RobLe3/cc-blender-skill#a2634b588e80265e796aa53f8ab178d75105c2af:plugin",
   "create-slidev-theme": {
     "source": "ssh://ssh.sourcecraft.dev/veged/create-slidev-theme.git#1bc25b77c2da46a8466557b36fbf7332ac3ceb65"
   },

@@ -150,5 +150,26 @@
       "-y",
       "@playwright/mcp@0.0.79"
     ]
+  },
+  "blender": {
+    "enabled": true,
+    "transport": "local",
+    "command": "$HOME/.local/bin/blender-mcp",
+    "args": [],
+    "install": {
+      "kind": "command",
+      "argv": [
+        "uv",
+        "tool",
+        "install",
+        "git+https://projects.blender.org/lab/blender_mcp.git@2cea8d566dde07fbac28a61d698909d69724e853#subdirectory=mcp"
+      ],
+      "check_path": "$HOME/.local/bin/blender-mcp"
+    },
+    "clients": {
+      "codex": {
+        "enabled": false
+      }
+    }
   }
 }

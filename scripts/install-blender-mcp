@@ -1,0 +1,45 @@
+#!/usr/bin/env zsh
+
+emulate -LR zsh
+set -euo pipefail
+
+repo_root=${0:A:h:h}
+SCRIPT_NAME=install-blender-mcp
+source "$repo_root/scripts/lib/install-common.zsh"
+
+# Дополнение — ответная часть сервера blender из ai/mcp.json: версию и sha256 меняй вместе с его ревизией.
+version=1.0.3
+archive_sha256=a7a9da816192502e5a0a202a396444e266b47d8fc4f74ad4698048bd43040707
+archive_url="https://projects.blender.org/lab/blender_mcp/releases/download/v$version/mcp-$version.zip"
+
+require_commands blender curl shasum
+
+# Включённое дополнение загружено уже при старте, поэтому его версию читаем из манифеста рядом с модулем.
+mcp_ready() {
+  [[ "$(blender --background --python-expr '
+import bpy, sys, pathlib, tomllib
+module = sys.modules.get("bl_ext.user_default.mcp")
+version = tomllib.loads(pathlib.Path(module.__file__).with_name("blender_manifest.toml").read_text())["version"] if module else None
+print("BLENDER_MCP_STATE", version, bpy.context.preferences.system.use_online_access)
+' 2>/dev/null)" == *"BLENDER_MCP_STATE $version True"* ]]
+}
+
+if mcp_ready; then
+  print -r -- "$SCRIPT_NAME: дополнение $version уже настроено"
+  exit 0
+fi
+
+tmpdir=$(make_tmpdir blender-mcp)
+trap 'rm -rf "$tmpdir"' EXIT
+archive="$tmpdir/mcp-$version.zip"
+
+curl -fsSL --max-time 120 -o "$archive" "$archive_url"
+print -r -- "$archive_sha256  $archive" | shasum -a 256 -c - >/dev/null \
+  || die "$SCRIPT_NAME: контрольная сумма архива не совпала: $archive_url"
+
+blender --command extension install-file -r user_default --enable "$archive"
+# Без сетевого доступа дополнение не открывает сокет 127.0.0.1:9876. Настройка действует на весь Blender.
+blender --background --python-expr 'import bpy; bpy.context.preferences.system.use_online_access = True; bpy.ops.wm.save_userpref()'
+
+mcp_ready || die "$SCRIPT_NAME: дополнение не включилось после установки"
+print -r -- "$SCRIPT_NAME: дополнение $version установлено и включено"

@@ -77,6 +77,8 @@ jq '
   | .btt.enabled = true
   | .tracker.enabled = true
   | .["practicum-mcp"].enabled = true
+  # Настоящие установщики реестра тест не запускает: проверяется только подменённый установщик fff.
+  | with_entries(if .key != "fff" and (.value.install // {} | .kind) == "command" then .value.enabled = false else . end)
 ' "$fixture_root/ai/mcp.json" > "$fixture_root/ai/mcp.json.tmp"
 mv "$fixture_root/ai/mcp.json.tmp" "$fixture_root/ai/mcp.json"
 

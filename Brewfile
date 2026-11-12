@@ -42,6 +42,7 @@ brew "rustup-init"
 brew "s3cmd"
 brew "sd"
 brew "tree-sitter-cli"
+brew "uv"
 brew "wget"
 brew "zoxide"
 brew "laishulu/homebrew/macism"
@@ -66,6 +67,7 @@ cask "github"
 cask "handbrake"
 cask "fig"
 cask "slack"
+cask "blender"
 
 mas "Amphetamine", id: 937984704
 mas "ColorSlurp", id: 1287239339
