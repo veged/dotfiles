@@ -97,6 +97,7 @@
 
 - Arc, Arcadia или поиск в их монтированиях, включая временные — `arc-workspace` (`~/.agents/skills/arc-workspace/SKILL.md`).
 - Создание, изменение, рендеринг или преобразование SVG — `svg-processing` (`~/.agents/skills/svg-processing/SKILL.md`).
+- Рендер в Blender или запуск Blender без окна — `blender-sandbox` (`~/.agents/skills/blender-sandbox/SKILL.md`).
 
 # Инженерные принципы
 
