@@ -60,7 +60,7 @@
   - [./scripts/install-skills, Syncing AI skills]
   - [./scripts/install-plugins, Installing local Codex plugins]
   - [./scripts/install-mcp, Syncing MCP runtimes and generated configs]
-  - [./scripts/install-blender-mcp, Installing Blender MCP add-on]
+  - [./scripts/install-blender-extensions, Installing Blender extensions]
   - [./scripts/install-remark, Installing remark toolchain]
   - [./scripts/install-openspec, Installing OpenSpec toolchain]
   - [./scripts/install-fabric, Configuring Fabric → Codex bridge]

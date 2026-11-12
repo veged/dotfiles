@@ -47,7 +47,7 @@ Instruction id — это filename без `.md`; projected files использ�
 * `./scripts/install-skills` — синхронизирует `~/.agents/skills` и publish-ит его в discovery-слои
 * `./scripts/install-plugins` — инвентаризирует полные source tree и строит проекции для Codex, Claude Code и Cursor
 * `./scripts/install-mcp` — ставит локальные MCP runtime-ы и материализует live-конфиги
-* `./scripts/install-blender-mcp` — ставит в Blender дополнение MCP, парное серверу `blender` из `ai/mcp.json`, и включает нужный ему сетевой доступ (`use_online_access`). Сам `userpref.blend` в репозитории не хранится: это двоичный файл со всеми настройками Blender
+* `./scripts/install-blender-extensions` — ставит в Blender дополнение MCP, парное серверу `blender` из `ai/mcp.json`, включает нужный ему сетевой доступ (`use_online_access`) и ставит MPFB из официального каталога расширений. Сам `userpref.blend` в репозитории не хранится: это двоичный файл со всеми настройками Blender
 * `./scripts/bootstrap-agent-skills` — projection `~/.agents/skills → ~/.claude/skills, ~/.codex/skills, ~/.cursor/skills`, вызывается из `install-skills`, напрямую обычно не нужен
 
 Все три `install-*` принимают `--update` для перетяжки внешних источников. `--force` оставлен алиасом.
