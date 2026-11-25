@@ -178,6 +178,19 @@
       }
     }
   },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo 'Получив первый запрос, переименуй этот чат по правилу «Заголовки чатов», если есть инструмент переименования сессии.'"
+          }
+        ]
+      }
+    ]
+  },
   "outputStyle": "Concise",
   "effortLevel": "xhigh",
   "theme": "light"

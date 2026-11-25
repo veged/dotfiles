@@ -2,6 +2,7 @@
 
 @~/.agents/instructions/agents.md
 @~/.agents/instructions/artifact-preservation.md
+@~/.agents/instructions/chat-titles.md
 @~/.agents/instructions/cli.md
 @~/.agents/instructions/content.md
 @~/.agents/instructions/domain-skills-activation.md
