@@ -43,6 +43,23 @@ enabled = false
 [apps.connector_76869538009648d5b282a4bb21c3d157.tools.github_add_comment_to_issue]
 approval_mode = "approve"
 
+# В Codex используем встроенные навыки. Общие копии нужны другим клиентам.
+[[skills.config]]
+path = "$HOME/.agents/skills/imagegen/SKILL.md"
+enabled = false
+
+[[skills.config]]
+path = "$HOME/.agents/skills/openai-docs/SKILL.md"
+enabled = false
+
+[[skills.config]]
+path = "$HOME/.agents/skills/skill-creator/SKILL.md"
+enabled = false
+
+[[skills.config]]
+path = "$HOME/.agents/skills/skill-installer/SKILL.md"
+enabled = false
+
 [[skills.config]]
 name = "build-ios-apps:swiftui-liquid-glass"
 enabled = false
