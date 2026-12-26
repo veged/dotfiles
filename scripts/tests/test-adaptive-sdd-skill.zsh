@@ -6,6 +6,7 @@ set -euo pipefail
 repo_root=${0:A:h:h:h}
 sdd_dir="$repo_root/ai/skills/subagent-driven-development"
 instructions="$repo_root/ai/instructions/agents.md"
+delegation="$repo_root/ai/instructions/reference/delegation.md"
 
 fail() {
   print -u2 -- "$1"
@@ -32,6 +33,7 @@ metadata_files=(
 
 documents=(
   "$instructions"
+  "$delegation"
   "${skill_files[@]}"
   "${prompt_files[@]}"
   "${metadata_files[@]}"
@@ -77,7 +79,8 @@ for file in "${documents[@]}"; do
 done
 
 # Явная оговорка про конкретный клиент («в Codex — …») допустима, общая политика — нет.
-instructions_without_client_asides=$(sd '\(в\s+Codex\s+—\s+[^)]*\)' '' < "$instructions")
+ugrep -Fq '~/.agents/instructions/reference/delegation.md' "$instructions" || fail "нет ссылки на правила делегирования"
+instructions_without_client_asides=$(cat "$instructions" "$delegation" | sd '\(в\s+Codex\s+—\s+[^)]*\)' '')
 for token in wait_agent list_agents send_message fork_turns; do
   if [[ "$instructions_without_client_asides" == *"$token"* ]]; then
     fail "общая политика зависит от платформенного поля: $token"

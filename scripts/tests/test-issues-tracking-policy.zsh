@@ -6,6 +6,7 @@ set -euo pipefail
 repo_root=${0:A:h:h:h}
 instructions="$repo_root/ai/instructions/issues-tracking.md"
 projection="$repo_root/codex/AGENTS.md"
+reference="$repo_root/ai/instructions/reference/sourcecraft-links.md"
 
 fail() {
   print -u2 -- "$1"
@@ -21,6 +22,8 @@ assert_contains() {
     || fail "не описан сценарий «$scenario»: $phrase ($file)"
 }
 
+assert_contains "$reference" '/pr/<номер>' 'формат ссылки на PR'
+assert_contains "$reference" 'attach_artifact' 'исключение для вложения'
 for file in "$instructions" "$projection"; do
   [[ -f "$file" ]] || fail "нет долговечного источника или проекции: $file"
 
@@ -36,6 +39,8 @@ for file in "$instructions" "$projection"; do
     'нативные инструменты SourceCraft'
   assert_contains "$file" 'комментариев, меток и связей' \
     'сущности SourceCraft'
+  assert_contains "$file" '~/.agents/instructions/reference/sourcecraft-links.md' \
+    'справка о ссылках SourceCraft'
   assert_contains "$file" '`st.yandex-team.ru`' \
     'маршрутизация Yandex Tracker'
   assert_contains "$file" 'Yandex Tracker или TQL' \
