@@ -1,60 +1,72 @@
-# Архитектура AI-конфигов
+# Настройки ассистентов
 
-`~/dotfiles` — канонический источник AI-конфигурации. Рабочие артефакты раскладываются в домашний каталог.
+Исходники хранятся в `~/dotfiles`. Сначала меняй их, затем запускай нужный установщик. Общую установку выполняет `./install` из корня репозитория.
 
-## Канонический слой
+## Инструкции
 
-* `ai/instructions/*` — общие Markdown-инструкции
-* `ai/skills/*` + `ai/skills/skills.json` — локальные skill-пакеты и внешние зависимости, см. [`skills/README.md`](skills/README.md)
-* `ai/plugins/plugins.json` — реестр составных AI-пакетов, см. [`plugins/README.md`](plugins/README.md)
-* `ai/mcp.json` — реестр MCP-серверов в формате `server-name → { enabled, transport, command/url, install, clients }` для Codex, Cursor, Claude и OpenCode. В `clients` Codex и Claude принимают `enabled` (перекрывает общий флаг), Codex — `tool_approvals`, Claude — `allow_tools`, Cursor — `type`, `timeout`, `disabledTools`, `alwaysAllow`, OpenCode — `enabled`, `type`, `timeout`
-* `claude/.settings.template.json`, `codex/.config.template.toml`, `config/opencode/.opencode.template.jsonc` — шаблоны non-MCP настроек клиентов. Шаблон OpenCode написан в native V2-форме (`providers`, `mcp.servers`, `plugins`), его `instructions`, `agents.title.system`, `permissions` и `mcp` генерируются
-* `config/opencode/plugins/auto-review/` — локальный плагин OpenCode: разбирает вопросы разрешений (`ask`) дешёвой моделью и разрешает, блокирует или оставляет пользователю
+В постоянный контекст попадают только `ai/instructions/*.md` в порядке имён. Имя файла без `.md` служит идентификатором правила. Обязательные правила, условия и пути к подробностям оставляй на верхнем уровне. Для отдельных условий активации подходит `*-activation.md`.
 
-Удалённый Git-источник фиксируется полным commit SHA прямо в locator:
-`owner/repo#<sha>` или `owner/repo#<sha>:path/to/subdirectory`. Часть после
-двоеточия использует семантику Git `revision:path`. Плавающие ветки и теги
-оркестратор разрешает до записи в реестр.
-Локальные источники навыков и плагинов задаются явным путём: `~/...`, `/...`, `./...` или `../...`.
+В `ai/instructions/reference/` лежат справки. Ссылки на них появляются в `~/.agents/instructions/reference/` вместе с основными инструкциями. Агент читает [правила делегирования](instructions/reference/delegation.md) до составления карты и бюджета, [форматы ссылок SourceCraft](instructions/reference/sourcecraft-links.md) перед работой со ссылками.
 
-## AI-инструкции
+После каждого изменения пересобери и проверь инструкции из основной рабочей копии. Эти команды не читают секреты и не меняют рабочие настройки моделей, плагинов и MCP.
 
-`ai/instructions/*.md` — source of truth для общих AI-инструкций.
-Instruction id — это filename без `.md`; projected files используют то же filename под `~/.agents/instructions/`.
-Проекции Claude, Codex, Cursor и OpenCode генерируются из одного набора Markdown-файлов в детерминированном порядке имён. Правило `chat-titles.md` дополнительно попадает в системный промпт скрытого агента `title` OpenCode (`agents.title.system`): заголовки сессий OpenCode строит этот агент, а не основная сессия. Cursor получает локальное глобальное правило `~/.cursor/rules/dotfiles.mdc` с `alwaysApply: true` и полным общим текстом. Ссылка на файл внутри правила не подставляет его содержимое в контекст автоматически, поэтому обязательные инструкции включены в генерируемое тело ([документация Cursor](https://cursor.com/help/customization/rules)).
+```bash
+./scripts/install-mcp --instructions-only
+./scripts/install-mcp --check-instructions
+```
 
-Если нужен явный текстовый триггер внутри instruction-слоя, выноси его в отдельный файл `ai/instructions/*-activation.md`, а не в доменный документ. Это уменьшает prompt-шум, даёт отдельный instruction id и упрощает независимые правки правил и активации.
+| Клиент   | Как получает правила                                                                                                                                                |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude   | `claude/CLAUDE.md` импортирует файлы из `~/.agents/instructions/`                                                                                                   |
+| Codex    | `codex/AGENTS.md` содержит общий текст                                                                                                                              |
+| Cursor   | `~/.cursor/rules/dotfiles.mdc` содержит тот же текст с `alwaysApply: true`. Одной [ссылки в правиле](https://cursor.com/help/customization/rules) недостаточно      |
+| OpenCode | В шаблоне `config/opencode/.opencode.template.jsonc` обновляются `instructions` и `agents.title.system`. Агент заголовков получает отдельную копию `chat-titles.md` |
 
-Если нужен настоящий Codex slash-command вида `/name`, не клади его в `ai/instructions/`. Делай локальный plugin root с `commands/*.toml` и регистрируй plugin в `ai/plugins/plugins.json`.
+В текстах для Codex и Cursor сборщик заменяет неразрывные пробелы в прозе обычными. При изменении списка файлов или правила заголовков выполни ещё `./scripts/install-mcp --sync-only`, чтобы перенести шаблон в рабочий файл OpenCode. Для проектных правил используй `AGENTS.md` или обёртку нужного клиента.
 
-После добавления, удаления, переименования или редактирования файлов инструкций запускай `./scripts/install-mcp --instructions-only`, затем `./scripts/install-mcp --check-instructions`. Эти режимы не загружают персональные секреты и не пересобирают настройки моделей, навыков, плагинов и MCP. `--sync-only` и `--check` по-прежнему синхронизируют и проверяют весь набор конфигураций. `--check` проверяет все проекции и рабочие файлы до конца и печатает итог по всем неудачам, файлы Claude сравнивает как JSON: их переписывает само приложение.
+## Навыки и плагины
 
-## Рабочие каталоги
+* `./scripts/install-skills` собирает [навыки](skills/README.md) из `ai/skills/` и `ai/skills/skills.json` в `~/.agents/skills/`. Установщик обновляет ссылки для Claude, Codex и Cursor. Отдельно их можно сверить и обновить через `./scripts/bootstrap-agent-skills`
+* `./scripts/install-plugins` собирает [составные пакеты](plugins/README.md) из `ai/plugins/plugins.json`. Каталог Codex находится в `~/.agents/plugins/marketplace.json`, пакеты в `~/.codex/plugins/dotfiles-local/`. Claude и Cursor используют `~/.agents/plugins/dotfiles-local/`. OpenCode получает навыки и команды в `~/.config/opencode/{skills,commands}/` под именем пакета
+* Команду вида `/name` описывай в `commands/*.toml` локального плагина. В OpenCode команды вызываются с именем пакета, например `/presentation-craft/slide`
 
-* `~/.agents/instructions` — projected Markdown-инструкции
-* `~/.agents/skills` — единственный source of truth общих навыков
-* `~/.agents/plugins/marketplace.json` — локальный каталог плагинов Codex
-* `~/.agents/plugins/dotfiles-local/` — общая Claude/Cursor-проекция составных пакетов
-* `~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills` — assistant-specific discovery-слои, symlink-и на `~/.agents/skills`
-* `~/.codex/plugins/dotfiles-local/*` — локальные bundle-ы плагинов Codex
-* `~/.config/opencode/skills/<пакет>/<навык>` и `~/.config/opencode/commands/<пакет>/<команда>.md` — проекция пакетов для OpenCode: навыки и Markdown-команды симлинками на копию Claude, TOML-команды — обёрткой, которая читает исходный TOML. Команды вызываются как `/presentation-craft/slide`
-* `~/.claude/CLAUDE.md` — тонкая обёртка, импортирующая общий слой
-* `~/.cursor/rules/dotfiles.mdc` — генерируемая проекция общего слоя для Cursor
-* live MCP-конфиги (`~/.claude/settings.json`, `~/.codex/config.toml`, `~/.cursor/mcp.json`, `~/.config/opencode/opencode.jsonc`) — generated outputs. Персональные значения приходят из env или системного хранилища через `./scripts/personal`; `ELIZA_TOKEN` обновляется из OAuth client credentials в shell-профиле
-* `~/.claude.json` — рабочее состояние Claude Code, в репозитории не канонизируется
-* `~/.codex/config.toml` частично принадлежит приложению Codex: корневые ключи и таблицы, которых нет в шаблоне, реестре MCP и локальных плагинах (`node_repl`, связки `@openai-*`, доверие проектов, `desktop`), `install-mcp` переносит при синхронизации как есть, а `--check` сравнивает этот файл без учёта порядка и комментариев. Таблицу, убранную из шаблона, нужно удалить из живого файла вручную. `model` и `model_reasoning_effort` приложение меняет само: шаблон задаёт значения первой установки, при синхронизации выигрывает живое значение
-* `~/.config/opencode/opencode.jsonc` — конфигурация OpenCode V2. Установщик переносит разрешения из `permissions.allow` шаблона Claude. Правило `Bash(x:*)` разрешает `shell "x *"`, `Read(//p/**)` — `external_directory` и `read` для `/p/*`, а `WebFetch(domain:d)` — `webfetch` для `https://d` и `https://d/*` без поддоменов. Остальные запросы `shell`, `external_directory` и `webfetch` получают статус `ask` и передаются плагину автоматической проверки. Правки внутри проекта разрешены
+В обоих реестрах закрепляй Git-источники полным SHA, например `owner/repo#<sha>:path/to/subdirectory`. Для локальных путей используй `~/`, `/`, `./` или `../`. Оба установщика принимают `--update` и его синоним `--force` для повторного получения внешних зависимостей.
 
-## Скрипты
+Сборка проверяет пакеты до замены. В каждом слое `.dotfiles-installed.json` хранит контрольные суммы установленных копий. Удалённые из реестра пакеты убираются автоматически только при совпадении с учётом. Изменённые версии при замене сохраняются в `.dotfiles-backups/`, путь выводится на экран. Откат при ошибке действует в пределах одного слоя. После устранения причины повтори установку для остальных клиентов.
 
-* `./scripts/install-skills` — синхронизирует `~/.agents/skills` и publish-ит его в discovery-слои
-* `./scripts/install-plugins` — инвентаризирует полные source tree и строит проекции для Codex, Claude Code, Cursor и OpenCode
-* `./scripts/install-mcp` — ставит локальные MCP runtime-ы и материализует live-конфиги
-* `./scripts/install-blender-extensions` — ставит в Blender дополнение MCP, парное серверу `blender` из `ai/mcp.json`, включает нужный ему сетевой доступ (`use_online_access`) и ставит MPFB из официального каталога расширений. Сам `userpref.blend` в репозитории не хранится: это двоичный файл со всеми настройками Blender
-* `./scripts/bootstrap-agent-skills` — projection `~/.agents/skills → ~/.claude/skills, ~/.codex/skills, ~/.cursor/skills`, вызывается из `install-skills`, напрямую обычно не нужен
+В OpenCode контрольные суммы обёрток команд хранятся в `~/.config/opencode/commands/.dotfiles-wrappers`. Изменённые и ранее неучтённые обёртки остаются на месте даже с заголовком генератора. Если установщик сообщает о личной команде, сравни её с исходной командой плагина перед заменой.
 
-Все три `install-*` принимают `--update` для перетяжки внешних источников. `--force` оставлен алиасом.
+## Серверы MCP и настройки клиентов
 
-## Общие инструкции
+Реестр `ai/mcp.json` задаёт `enabled`, `transport`, `command` или `url`, установку и параметры клиентов. В `clients` явный `enabled` для клиента имеет приоритет над общим. Команда нужна, если сервер включён хотя бы у одного клиента. Codex читает `tool_approvals`, Claude — `allow_tools`, Cursor — `type`, `timeout`, `disabledTools` и `alwaysAllow`, OpenCode — `type` и `timeout`.
 
-Если инструмент поддерживает проектный формат — предпочтителен `AGENTS.md`. Если ожидает собственный файл (`CLAUDE.md` и т.п.), лучше делать тонкую обёртку над общим слоем, а не дублировать текст.
+| Команда                              | Действие                                                                       |
+| ------------------------------------ | ------------------------------------------------------------------------------ |
+| `./scripts/install-mcp`              | Установить недостающие команды, синхронизировать инструкции и настройки        |
+| `./scripts/install-mcp --tools-only` | Установить только недостающие команды                                          |
+| `./scripts/install-mcp --sync-only`  | Обновить инструкции и настройки без установки команд                           |
+| `./scripts/install-mcp --check`      | Проверить инструкции, команды и пять файлов без записи и публикации переменных |
+
+Для рабочих настроек нужен Python 3.11 или новее с `tomllib`. Проверка запрашивает у `scripts/personal` только `ELIZA_API_HOST`. При первой установке задай его заранее, иначе в адресах OpenCode может остаться маркер. При обновлении без переменной сохраняются прежние адреса провайдеров.
+
+### Какие файлы меняются
+
+* `~/.cursor/mcp.json`, `~/.claude/settings.json` и `~/.config/opencode/opencode.jsonc` собираются из реестра и шаблонов. Постоянные правки вноси в `claude/.settings.template.json` и `config/opencode/.opencode.template.jsonc`. Все три файла должны содержать JSON без комментариев
+* В `~/.claude.json` установщик управляет только `mcpServers`. История и состояние проектов остаются у клиента
+* В `~/.codex/config.toml` значения из `codex/.config.template.toml`, подключения и права серверов реестра, а также плагины `@dotfiles-local` задаёт сборка. Сохраняются выбранные приложением `model`, `model_reasoning_effort`, дополнительные поля, проекты и собственные записи навыков. Записи `skills.config` сопоставляются по `name` или `path`. Таблицу, убранную из шаблона, при необходимости удали вручную
+
+До первой замены установщик проверяет все пять файлов. Неизменные файлы пропускает. При изменении TOML оформление может поменяться. Если возможно исчезновение личных комментариев, рядом останется `config.toml.*.bak` с правами `0600`. Храни копию так же бережно, как оригинал. Каждый файл заменяется атомарно. При одновременной правке клиентом возможна частичная синхронизация, повтори её после завершения записи.
+
+При смене адреса, команды или аргументов сервера Codex установщик переносит таймауты. При наличии других личных параметров синхронизация остановится. Проверь, кому предназначены заголовки авторизации и переменные окружения, прежде чем менять подключение.
+
+### Разрешения
+
+OpenCode наследует `permissions.allow` из шаблона Claude. `Bash(x:*)` разрешает `shell "x *"`, `Read(//p/**)` даёт `external_directory` и `read` для `/p/*`, `WebFetch(domain:d)` разрешает `https://d` и `https://d/*` без поддоменов. Правки внутри проекта разрешены.
+
+Общие инструкции требуют сверять с поручением объекты и последствия каждого действия. Это важно и для заранее разрешённых команд, например `git commit` и `git push`. Они проходят без дополнительной проверки плагином.
+
+[Плагин OpenCode](../config/opencode/plugins/auto-review/index.ts) рассматривает только `ask`. Для каждого запроса он заново сопоставляет последнее сообщение пользователя, ресурсы и известные параметры действия. При недостатке контекста, превышении лимита, явном секрете или ошибке вопрос остаётся пользователю. Проверка моделью не гарантирует обнаружения всех секретов или точного понимания последствий.
+
+## Blender
+
+`./scripts/install-blender-extensions` ставит дополнение для сервера `blender` из `ai/mcp.json`, включает `use_online_access` и устанавливает MPFB из официального каталога. Файл `userpref.blend` содержит все личные настройки Blender и остаётся вне репозитория.

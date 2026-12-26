@@ -44,29 +44,33 @@ mkdir -p \
 mkdir -p "$no_catalog_home_dir"
 
 cp "$repo_root/scripts/install-mcp" "$fixture_root/scripts/install-mcp"
+cp "$repo_root/scripts/lib/mcp-config.py" "$fixture_root/scripts/lib/"
 cp "$repo_root/scripts/lib/install-common.zsh" "$fixture_root/scripts/lib/install-common.zsh"
 cp "$repo_root/scripts/lib/instruction-projection.zsh" "$fixture_root/scripts/lib/instruction-projection.zsh"
 cp "$repo_root/ai/mcp.json" "$fixture_root/ai/mcp.json"
 cp "$repo_root/ai/plugins/plugins.json" "$fixture_root/ai/plugins/plugins.json"
-cp "$repo_root"/ai/instructions/*.md "$fixture_root/ai/instructions/"
+cp -R "$repo_root/ai/instructions/." "$fixture_root/ai/instructions/"
 cp "$repo_root/claude/.settings.template.json" "$fixture_root/claude/.settings.template.json"
-cp "$repo_root/config/opencode/.opencode.template.jsonc" "$fixture_root/config/opencode/.opencode.template.jsonc"
+jq '.providers["eliza-anthropic"].settings.baseURL = "https://ELIZA_API_HOST/v1"' \
+  "$repo_root/config/opencode/.opencode.template.jsonc" > "$fixture_root/config/opencode/.opencode.template.jsonc"
 cp "$repo_root/codex/.config.template.toml" "$fixture_root/codex/.config.template.toml"
 cp "$repo_root/scripts/install-mcp" "$bad_fixture_root/scripts/install-mcp"
+cp "$repo_root/scripts/lib/mcp-config.py" "$bad_fixture_root/scripts/lib/"
 cp "$repo_root/scripts/lib/install-common.zsh" "$bad_fixture_root/scripts/lib/install-common.zsh"
 cp "$repo_root/scripts/lib/instruction-projection.zsh" "$bad_fixture_root/scripts/lib/instruction-projection.zsh"
 cp "$repo_root/ai/mcp.json" "$bad_fixture_root/ai/mcp.json"
 cp "$repo_root/ai/plugins/plugins.json" "$bad_fixture_root/ai/plugins/plugins.json"
-cp "$repo_root"/ai/instructions/*.md "$bad_fixture_root/ai/instructions/"
+cp -R "$repo_root/ai/instructions/." "$bad_fixture_root/ai/instructions/"
 cp "$repo_root/claude/.settings.template.json" "$bad_fixture_root/claude/.settings.template.json"
 cp "$repo_root/config/opencode/.opencode.template.jsonc" "$bad_fixture_root/config/opencode/.opencode.template.jsonc"
 cp "$repo_root/codex/.config.template.toml" "$bad_fixture_root/codex/.config.template.toml"
 cp "$repo_root/scripts/install-mcp" "$duplicate_marker_fixture_root/scripts/install-mcp"
+cp "$repo_root/scripts/lib/mcp-config.py" "$duplicate_marker_fixture_root/scripts/lib/"
 cp "$repo_root/scripts/lib/install-common.zsh" "$duplicate_marker_fixture_root/scripts/lib/install-common.zsh"
 cp "$repo_root/scripts/lib/instruction-projection.zsh" "$duplicate_marker_fixture_root/scripts/lib/instruction-projection.zsh"
 cp "$repo_root/ai/mcp.json" "$duplicate_marker_fixture_root/ai/mcp.json"
 cp "$repo_root/ai/plugins/plugins.json" "$duplicate_marker_fixture_root/ai/plugins/plugins.json"
-cp "$repo_root"/ai/instructions/*.md "$duplicate_marker_fixture_root/ai/instructions/"
+cp -R "$repo_root/ai/instructions/." "$duplicate_marker_fixture_root/ai/instructions/"
 cp "$repo_root/claude/.settings.template.json" "$duplicate_marker_fixture_root/claude/.settings.template.json"
 cp "$repo_root/config/opencode/.opencode.template.jsonc" "$duplicate_marker_fixture_root/config/opencode/.opencode.template.jsonc"
 cp "$repo_root/codex/.config.template.toml" "$duplicate_marker_fixture_root/codex/.config.template.toml"
@@ -98,7 +102,7 @@ jq --argjson server "$fixture_runtime_server" '
   # Флаг в реестре меняется независимо от теста: включённые серверы закреплены здесь.
   | .tracker.clients.opencode.enabled = false
   | .["practicum-mcp"].enabled = true
-  | with_entries(if .key != "fixture-runtime" and (.value.install // {} | .kind) == "command" then .value.enabled = false else . end)
+  | with_entries(if .key != "fixture-runtime" and (.value.install // {} | .kind) == "command" then .value.enabled = false | del(.value.clients, .value.install) else . end)
 ' "$fixture_root/ai/mcp.json" > "$fixture_root/ai/mcp.json.tmp"
 mv "$fixture_root/ai/mcp.json.tmp" "$fixture_root/ai/mcp.json"
 
@@ -135,6 +139,9 @@ opencode_config_path="$home_dir/.config/opencode/opencode.jsonc"
 fixture_runtime_path="$home_dir/.local/bin/fixture-runtime-mcp"
 
 mkdir -p "${fixture_runtime_path:h}"
+export PATH="${fixture_runtime_path:h}:$PATH"
+print -r -- '#!/bin/sh' > "${fixture_runtime_path:h}/ya"
+chmod +x "${fixture_runtime_path:h}/ya"
 print -r -- '#!/bin/sh' > "$fixture_runtime_path"
 print -r -- 'echo fixture-runtime' >> "$fixture_runtime_path"
 chmod +x "$fixture_runtime_path"
@@ -222,22 +229,7 @@ ugrep -Fxq 'model = "gpt-6.2-sol"' "$codex_config_path" || fail "fresh codex con
 [[ "$(jq 'has("mcpServers") and (.mcpServers | has("context7"))' "$claude_user_path")" == "false" ]] || fail "context7 must be absent from ~/.claude.json (disabled)"
 [[ "$(jq 'has("mcpServers") and (.mcpServers | has("playwright"))' "$claude_user_path")" == "false" ]] || fail "playwright must be absent from ~/.claude.json (disabled)"
 
-expected_claude_mcp_tools="$(
-  jq -c '
-    reduce (
-      to_entries[]
-      | select(.value.enabled)
-      | (((.value.clients // {} | .claude // {} | .allow_tools) // [])[])
-    ) as $item (
-      [];
-      if index($item) then
-        .
-      else
-        . + [$item]
-      end
-    )
-  ' "$fixture_root/ai/mcp.json"
-)"
+expected_claude_mcp_tools='["mcp__sourcecraft__GetMyProfile","mcp__sourcecraft__GetOrganization","mcp__sourcecraft__CreateRepository","mcp__fixture-runtime__grep","mcp__fixture-runtime__find_files","mcp__fixture-runtime__multi_grep"]'
 
 actual_claude_mcp_tools="$(
   jq -c '
@@ -477,6 +469,210 @@ grep -Fq 'проверок не прошло 2 из 7' <<<"$check_output" || fai
 grep -Fq 'ok    ~/.codex/config.toml' <<<"$check_output" || fail "--check must list passed checks"
 
 HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" --sync-only
+
+# Дальше проверяем сохранность всех файлов, включая момент записи и права.
+configs=("$cursor_manifest_path" "$claude_settings_path" "$codex_config_path" "$opencode_config_path" "$claude_user_path")
+config_state() {
+  python3 -IB - "${configs[@]}" <<'PY'
+import hashlib, pathlib, sys
+for arg in sys.argv[1:]:
+    path = pathlib.Path(arg)
+    info = path.lstat()
+    print(info.st_ino, info.st_mtime_ns, info.st_mode, hashlib.sha256(path.read_bytes()).hexdigest())
+PY
+}
+
+export TMPDIR="$tmp_root/private"
+mkdir "$TMPDIR"
+check_log="$tmp_root/check.log"
+expect_failure() {
+  local before
+  before=$(config_state)
+  if HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" "$1" >"$check_log" 2>&1; then
+    fail "$1 принял повреждённые или устаревшие настройки"
+  fi
+  [[ "$(config_state)" == "$before" ]] || fail "$1 изменил настройки при ошибке"
+  local -a leftovers=("$TMPDIR"/*(ND) "$home_dir"/**/.install-mcp-*(ND))
+  (( ${#leftovers} == 0 )) || fail "$1 оставил временные файлы"
+  if ugrep -Fq 'private-marker' "$check_log"; then
+    fail "$1 раскрыл содержимое настроек"
+  fi
+}
+
+# Заголовок с комментарием, разные виды переносов, неизвестные поля в
+# управляемых таблицах, настройки модели и собственные записи навыков.
+python3 -IB - "$codex_config_path" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+text = path.read_text().replace('[features]', '[features] # тест\napp_option = 42')
+text = text.replace('[mcp_servers.sourcecraft]', '[mcp_servers.sourcecraft]\nstartup_timeout_sec = 33')
+text = text.replace('personality = "pragmatic"', 'personality = "outdated"')
+text = text.replace('model_reasoning_effort = "high"', 'model_reasoning_effort = "low"')
+path.write_text('''notify = [
+  "trace",
+  # комментарий внутри массива
+  "second",
+]
+developer_instructions = """
+alpha
+
+[features]
+omega
+"""
+''' + text + '''
+[[skills.config]]
+name = "local-example"
+enabled = true
+
+[[skills.config]]
+path = "/tmp/local-skill/SKILL.md"
+enabled = false
+''')
+PY
+chmod 0600 "$codex_config_path"
+cp "$codex_config_path" "$tmp_root/with-comments.toml"
+HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" --sync-only
+backups=("$home_dir/.codex"/config.toml.*.bak(N))
+(( ${#backups} == 1 )) || fail "нет единственной копии настроек с личными комментариями"
+cmp "$backups[1]" "$tmp_root/with-comments.toml" || fail "копия содержит не исходный TOML"
+python3 -IB -c 'import os, stat, sys; assert stat.S_IMODE(os.stat(sys.argv[1]).st_mode) == 0o600' "$backups[1]"
+python3 -IB - "$codex_config_path" "$claude_user_path" <<'PY'
+import pathlib, stat, sys, tomllib
+for filename in sys.argv[1:]:
+    assert stat.S_IMODE(pathlib.Path(filename).stat().st_mode) == 0o600
+config = tomllib.loads(pathlib.Path(sys.argv[1]).read_text())
+assert config["personality"] == "pragmatic"
+assert config["model"] == "gpt-app-picked" and config["model_reasoning_effort"] == "low"
+assert config["notify"] == ["trace", "second"]
+assert config["developer_instructions"] == "alpha\n\n[features]\nomega\n"
+assert config["features"]["app_option"] == 42
+assert config["mcp_servers"]["sourcecraft"]["startup_timeout_sec"] == 33
+assert {"name":"local-example", "enabled":True} in config["skills"]["config"]
+assert {"path":"/tmp/local-skill/SKILL.md", "enabled":False} in config["skills"]["config"]
+PY
+before=$(config_state)
+HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" --sync-only
+[[ "$(config_state)" == "$before" ]] || fail "повторная синхронизация переписала настройки"
+backups=("$home_dir/.codex"/config.toml.*.bak(N))
+(( ${#backups} == 1 )) || fail "повторная синхронизация оставила лишнюю копию"
+
+# Клиент изменил один из файлов между чтением и публикацией.
+python3 -IB - "$fixture_root/scripts/lib/mcp-config.py" "$tmp_root" <<'PY'
+import pathlib, runpy, sys
+config = runpy.run_path(sys.argv[1])
+def transfer(before, after):
+    return config["app_content"]({"mcp_servers": {"demo": before}}, {"demo": {}},
+                                 {"mcp_servers": {"demo": after}})["mcp_servers"]["demo"]
+
+remote = {"url": "https://old.invalid"}
+new = {"url": "https://new.invalid"}
+local = {"command": "tool", "args": ["old"]}
+for old, target, param in [
+    (remote, new, "http_headers"), (remote, new, "env_http_headers"),
+    (remote, local, "http_headers"), (local, remote, "env"),
+    (local, {"command": "different"}, "env_vars"),
+    (local, {"command": "tool", "args": ["new"]}, "env"),
+]:
+    custom = {param: ["PRIVATE"] if param == "env_vars" else {"Authorization": "PRIVATE"}}
+    assert transfer({**old, **custom}, old) == custom
+    try:
+        transfer({**old, **custom}, target)
+    except config["ConfigError"] as exc:
+        assert "PRIVATE" not in str(exc) and "old.invalid" not in str(exc)
+    else:
+        raise AssertionError(f"перенос {param} на другое подключение")
+assert transfer({**remote, "startup_timeout_sec": 12}, new) == {"startup_timeout_sec": 12}
+a, b = [pathlib.Path(sys.argv[2]) / key for key in ("first", "second")]
+a.write_text("first")
+b.write_text("second")
+pending = {path: (config["version"](path), b"new") for path in (a, b)}
+b.write_text("edited by client")
+try:
+    config["publish"](pending)
+except config["ConfigError"]:
+    pass
+else:
+    raise AssertionError("пропущено изменение настроек клиентом")
+assert a.read_text() == "first" and b.read_text() == "edited by client"
+assert not list(a.parent.glob(".install-mcp-*"))
+PY
+
+cp "$codex_config_path" "$tmp_root/valid.toml"
+print -r -- '[features]' >> "$codex_config_path"
+expect_failure --check
+expect_failure --sync-only
+cp "$tmp_root/valid.toml" "$codex_config_path"
+
+# Пока один файл невозможно собрать, остальные не публикуются.
+print '{"private-marker":true}' > "$cursor_manifest_path"
+cp "$fixture_claude_marketplace_path" "$tmp_root/valid-market.json"
+print '{"plugins":' > "$fixture_claude_marketplace_path"
+expect_failure --sync-only
+cp "$tmp_root/valid-market.json" "$fixture_claude_marketplace_path"
+cp "$fixture_root/ai/mcp.json" "$tmp_root/valid-mcp.json"
+jq '.btt.transport = "unknown"' "$tmp_root/valid-mcp.json" > "$fixture_root/ai/mcp.json"
+expect_failure --sync-only
+cp "$tmp_root/valid-mcp.json" "$fixture_root/ai/mcp.json"
+mv "$claude_settings_path" "$tmp_root/linked.json"
+ln -s "$tmp_root/linked.json" "$claude_settings_path"
+expect_failure --sync-only
+[[ -L "$claude_settings_path" ]] || fail "потерян симлинк настроек"
+mv "$tmp_root/linked.json" "$claude_settings_path"
+
+# Несколько ошибок вместе. Ни история Claude, ни частный параметр в журнал не попадают.
+print '{"env":{"TEST":"private-marker-secret"}}' > "$claude_settings_path"
+cp "$claude_user_path" "$tmp_root/valid-user.json"
+for invalid in '' '{"history":["private-marker-history"]' '[]' '{} {}'; do
+  print -rn -- "$invalid" > "$claude_user_path"
+  expect_failure --sync-only
+  expect_failure --check
+  ugrep -Fq 'проверок не прошло 3 из 7' "$check_log" || fail "проверка пропустила часть ошибок"
+done
+jq '.history = ["private-marker-history"]' "$tmp_root/valid-user.json" > "$claude_user_path"
+
+# Обращения к хранилищу и launchctl имитируются. Проверка не обновляет проекции.
+cp "$repo_root/scripts/personal" "$fixture_root/scripts/"
+print -rl ELIZA_API_HOST BTT_MCP_TOKEN SOURCECRAFT_PAT SOURCECRAFT_ENTERPRISE_PAT > "$fixture_root/personal.required"
+export PERSONAL_BACKEND=security PERSONAL_PUBLISH_LAUNCHCTL=1
+export PERSONAL_REQUIRED_PATH="$fixture_root/personal.required" CALLS="$tmp_root/calls"
+cat >> "$fixture_root/scripts/personal" <<'SH'
+security() {
+  print -r -- "${argv[-1]}" >> "$CALLS"
+  print eliza.test.internal
+}
+launchctl() {
+  print launchctl >> "$CALLS"
+}
+SH
+# personal проверяет наличие команды в PATH до вызова.
+cp "${fixture_runtime_path:h}/ya" "${fixture_runtime_path:h}/launchctl"
+print 'устаревшая проекция' > "$fixture_root/codex/AGENTS.md"
+expect_failure --check
+[[ "$(< "$CALLS")" == ELIZA_API_HOST ]] || fail "лишние обращения к хранилищу или launchctl при проверке"
+[[ "$(< "$fixture_root/codex/AGENTS.md")" == "устаревшая проекция" ]] || fail "проверка обновила проекцию"
+HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" --sync-only
+[[ "$(ugrep -Fxc launchctl "$CALLS")" == 3 ]] || fail "неожиданный список обращений к заменителям команд $(< "$CALLS")"
+HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" --check
+
+# Только Codex требует локальную команду. Claude меняет оба общих флага.
+jq '
+  .sourcecraft.clients.claude.enabled = false
+  | .btt.enabled = false
+  | .btt.clients.claude = {enabled: true, allow_tools: ["mcp__btt__profile"]}
+  | .["fixture-runtime"].enabled = false
+  | .["fixture-runtime"].clients.codex.enabled = true
+' "$tmp_root/valid-mcp.json" > "$fixture_root/ai/mcp.json"
+HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" --sync-only
+jq -e '[.permissions.allow[] | select(startswith("mcp__"))] == ["mcp__btt__profile"]' "$claude_settings_path" >/dev/null \
+  || fail "права Claude расходятся с флагами клиента"
+jq -e '.mcpServers | has("btt") and (has("sourcecraft") or has("fixture-runtime") | not)' "$claude_user_path" >/dev/null \
+  || fail "набор серверов Claude расходится с флагами клиента"
+rm -f "$fixture_runtime_path"
+expect_failure --check
+ugrep -Fq 'FAIL  локальные команды MCP' "$check_log" || fail "не проверена локальная команда Codex"
+HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" --tools-only
+[[ -x "$fixture_runtime_path" ]] || fail "не установлена локальная команда Codex"
+HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" --check
 rm -f "$fixture_runtime_path"
 
 if HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" --check >/dev/null 2>&1; then
