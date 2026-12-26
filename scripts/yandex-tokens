@@ -2,9 +2,9 @@
 
 typeset -g _YANDEX_TOKENS_SCRIPT_PATH="${${(%):-%x}:A}"
 typeset -g _YANDEX_TOKENS_REPO_ROOT="${_YANDEX_TOKENS_SCRIPT_PATH:h:h}"
-typeset -gr _YANDEX_TOKENS_MULTITOOL_CLIENT_ID="949451ff7a7c49b59fe25860d36f2187"
-typeset -gr _YANDEX_TOKENS_MCP_STORE_CLIENT_ID="ff5e570368ff4c80a70c569edffabcd9"
-typeset -gr _YANDEX_TOKENS_VALUE_RE='^[-A-Za-z0-9_+/=.]{20,}$'
+typeset -g _YANDEX_TOKENS_MULTITOOL_CLIENT_ID="949451ff7a7c49b59fe25860d36f2187"
+typeset -g _YANDEX_TOKENS_MCP_STORE_CLIENT_ID="ff5e570368ff4c80a70c569edffabcd9"
+typeset -g _YANDEX_TOKENS_VALUE_RE='^[-A-Za-z0-9_+/=.]{20,}$'
 
 source "$_YANDEX_TOKENS_REPO_ROOT/scripts/personal"
 
@@ -68,12 +68,15 @@ yandex_tokens_store_group_value() {
 
   local group=${1:-}
   local value=${2:-}
-  local count=0 name
-  [[ -n "$group" ]] || personal_die "Использование: yandex_tokens_store_group_value GROUP VALUE"
-  [[ -n "$value" ]] || personal_die "yandex-tokens: пустое значение для группы $group"
+  local count=0 name names
+  names=$(yandex_tokens_group_vars "$group") || return 1
+  yandex_tokens_validate_value "$value" || {
+    personal_die "yandex-tokens: неверный формат токена группы $group"
+    return 1
+  }
 
-  for name in "${(@f)$(yandex_tokens_group_vars "$group")}"; do
-    personal_storage_set "$name" "$value"
+  for name in "${(@f)names}"; do
+    personal_storage_set "$name" "$value" || return 1
     count=$((count + 1))
   done
 
@@ -85,9 +88,10 @@ yandex_tokens_group_current_value() {
   set -euo pipefail
 
   local group=${1:-}
-  local value="" name candidate
+  local value="" name candidate names
+  names=$(yandex_tokens_group_vars "$group") || return 1
 
-  for name in "${(@f)$(yandex_tokens_group_vars "$group")}"; do
+  for name in "${(@f)names}"; do
     candidate=${(P)name:-}
     [[ -n "$candidate" ]] || continue
 
@@ -96,10 +100,16 @@ yandex_tokens_group_current_value() {
       continue
     fi
 
-    [[ "$candidate" == "$value" ]] || personal_die "yandex-tokens: в текущем env у группы $group разные значения"
+    [[ "$candidate" == "$value" ]] || {
+      personal_die "yandex-tokens: в окружении у группы $group разные значения"
+      return 1
+    }
   done
 
-  [[ -n "$value" ]] || return 1
+  yandex_tokens_validate_value "$value" || {
+    personal_die "yandex-tokens: в окружении нет корректного значения для группы $group"
+    return 1
+  }
   print -r -- "$value"
 }
 
@@ -117,7 +127,7 @@ yandex_tokens_ya_fetch_token() {
   (( $+commands[ya] )) || return 1
 
   local output
-  output=$(ya tool fetch-token "$@" 2>/dev/null < /dev/null) || return 1
+  output=$(personal_ya tool fetch-token "$@" 2>/dev/null < /dev/null) || return 1
   yandex_tokens_validate_value "$output" || return 1
   print -r -- "$output"
 }
@@ -128,7 +138,7 @@ yandex_tokens_secret_value() {
 
   local name=${1:-}
   local value
-  [[ -n "$name" ]] || personal_die "yandex-tokens: не указано имя секрета"
+  [[ -n "$name" ]] || return 1
 
   value=$(personal_get "$name" 2>/dev/null) || return 1
   [[ -n "$value" ]] || return 1
@@ -167,12 +177,10 @@ yandex_tokens_read_ya_token_file() {
   emulate -L zsh
   set -euo pipefail
 
-  local path
-  local value
-
-  path=$(yandex_tokens_ya_token_file)
-  [[ -r "$path" ]] || return 1
-  value=$(<"$path")
+  local token_path value
+  token_path=$(yandex_tokens_ya_token_file)
+  [[ -f "$token_path" && ! -L "$token_path" && -r "$token_path" ]] || return 1
+  value=$(<"$token_path") || return 1
   yandex_tokens_validate_value "$value" || return 1
   print -r -- "$value"
 }
@@ -182,7 +190,7 @@ yandex_tokens_refresh_ya_token_file() {
   set -euo pipefail
 
   (( $+commands[ya] )) || return 1
-  ya whoami --save-token >/dev/null 2>&1 < /dev/null || return 1
+  personal_ya whoami --save-token >/dev/null 2>&1 < /dev/null || return 1
 }
 
 yandex_tokens_resolve_ya_token() {
@@ -193,16 +201,13 @@ yandex_tokens_resolve_ya_token() {
   local override=${YANDEX_TOKENS_YA_TOKEN:-}
 
   if [[ -n "$override" ]]; then
-    yandex_tokens_validate_value "$override" || personal_die "yandex-tokens: YANDEX_TOKENS_YA_TOKEN не похож на токен"
+    yandex_tokens_validate_value "$override" || return 1
     print -r -- "$override"
     return
   fi
 
   yandex_tokens_refresh_ya_token_file >/dev/null 2>&1 || true
-  if yandex_tokens_read_ya_token_file >/dev/null 2>&1; then
-    yandex_tokens_read_ya_token_file
-    return
-  fi
+  yandex_tokens_read_ya_token_file && return 0
 
   [[ -n "$multitool_value" ]] || return 1
   print -r -- "$multitool_value"
@@ -212,24 +217,32 @@ yandex_tokens_load_env() {
   emulate -L zsh
   set -euo pipefail
 
-  personal_load_manifest "$(yandex_tokens_required_path)"
+  # Секреты клиентов нужны только для sync и check.
+  local names
+  names=$(personal_required_vars_from_path "$(yandex_tokens_required_path)") || return 1
+  personal_load_named_env ${${(f)names}:#YANDEX_TOKENS_*_CLIENT_SECRET}
 }
 
 yandex_tokens_check() {
   emulate -L zsh
   set -euo pipefail
 
-  PERSONAL_REQUIRED_PATH="$(yandex_tokens_required_path)" personal_check
+  PERSONAL_REQUIRED_PATH="$(yandex_tokens_required_path)" personal_check \
+    "Для TANKER_API_TOKEN выполните ./scripts/personal set TANKER_API_TOKEN, для DataLens — ./scripts/yandex-tokens manual."
 }
 
 yandex_tokens_import_current() {
   emulate -L zsh
   set -euo pipefail
 
-  local group value
-  for group in "${(@f)$(yandex_tokens_group_names)}"; do
-    value=$(yandex_tokens_group_current_value "$group") || personal_die "yandex-tokens: в текущем env нет значения для группы $group"
-    yandex_tokens_store_group_value "$group" "$value"
+  local group groups
+  local -A values
+  groups=$(yandex_tokens_group_names) || return 1
+  for group in "${(@f)groups}"; do
+    values[$group]=$(yandex_tokens_group_current_value "$group") || return 1
+  done
+  for group in "${(@f)groups}"; do
+    yandex_tokens_store_group_value "$group" "${values[$group]}" || return 1
   done
 }
 
@@ -240,29 +253,37 @@ yandex_tokens_sync() {
   local multitool_value="" mcp_value="" ya_value=""
   local had_errors=0
 
+  if [[ -n ${YANDEX_TOKENS_YA_TOKEN:-} ]] && ! yandex_tokens_validate_value "$YANDEX_TOKENS_YA_TOKEN"; then
+    personal_die "yandex-tokens: YANDEX_TOKENS_YA_TOKEN не похож на токен"
+    return 1
+  fi
+
   if multitool_value=$(yandex_tokens_fetch_multitool_token); then
-    yandex_tokens_store_group_value multitool "$multitool_value"
+    yandex_tokens_store_group_value multitool "$multitool_value" || return 1
   else
-    print -u2 -- "yandex-tokens: не удалось автоматически получить multitool-токен через `ya tool fetch-token`"
+    print -u2 -- 'yandex-tokens: не удалось автоматически получить multitool-токен через `ya tool fetch-token`'
     had_errors=1
   fi
 
   if mcp_value=$(yandex_tokens_fetch_mcp_store_token); then
-    yandex_tokens_store_group_value mcp "$mcp_value"
+    yandex_tokens_store_group_value mcp "$mcp_value" || return 1
   else
-    print -u2 -- "yandex-tokens: не удалось автоматически получить токен MCP Store через `ya tool fetch-token`"
+    print -u2 -- 'yandex-tokens: не удалось автоматически получить токен MCP Store через `ya tool fetch-token`'
     had_errors=1
   fi
 
   if ya_value=$(yandex_tokens_resolve_ya_token "$multitool_value"); then
-    yandex_tokens_store_group_value ya "$ya_value"
+    yandex_tokens_store_group_value ya "$ya_value" || return 1
   else
     print -u2 -- "yandex-tokens: не удалось получить YA_TOKEN из ~/.ya_token или из multitool-токена"
     had_errors=1
   fi
 
   if ! personal_get DATALENS_TOKEN >/dev/null 2>&1; then
-    print -u2 -- "yandex-tokens: DATALENS_TOKEN всё ещё отсутствует; этот токен пока задаётся только вручную"
+    print -u2 -- "Для DATALENS_TOKEN выполните ./scripts/yandex-tokens manual."
+  fi
+  if ! personal_get TANKER_API_TOKEN >/dev/null 2>&1; then
+    print -u2 -- "Для TANKER_API_TOKEN выполните ./scripts/personal set TANKER_API_TOKEN."
   fi
 
   return "$had_errors"
@@ -276,23 +297,24 @@ yandex_tokens_manual() {
 
   if [[ -z "$value" ]]; then
     print -n -- "Токен DataLens: "
-    read -rs value
+    read -rs value || return 1
     print
   fi
 
-  yandex_tokens_validate_value "$value" || personal_die "yandex-tokens: токен DataLens не похож на токен"
   yandex_tokens_store_group_value datalens "$value"
 }
 
 yandex_tokens_usage() {
   cat <<'EOF'
-Usage: ./scripts/yandex-tokens COMMAND
+Использование: ./scripts/yandex-tokens КОМАНДА
 
-Commands:
+Команды:
   check           Проверить, что все управляемые токены доступны.
-  import-current  Сохранить текущие значения env в хранилище секретов.
+  import-current  Сохранить текущие значения групп из окружения в хранилище секретов.
   sync            Заново получить доступные через CLI токены и сохранить их.
-  manual          Сохранить токены, которые пока задаются вручную.
+  manual          Сохранить токен DataLens.
+
+TANKER_API_TOKEN задаётся отдельно через ./scripts/personal set TANKER_API_TOKEN.
 EOF
 }
 

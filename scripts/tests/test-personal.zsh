@@ -81,4 +81,66 @@ SOURCECRAFT_PAT="env pat" env $personal_env "$script_path" setup >/dev/null
 unset SOURCECRAFT_PAT
 assert_eq "env pat" "$(env $personal_env "$script_path" get SOURCECRAFT_PAT)" "setup stores env value"
 
+for manifest in absent empty bad; do
+  case "$manifest" in
+    empty) print -r -- '# только комментарий' > "$tmp_root/empty" ;;
+    bad) print -rl -- GIT_NAME 'BAD NAME' > "$tmp_root/bad" ;;
+  esac
+  for action in check setup export; do
+    env $personal_env PERSONAL_REQUIRED_PATH="$tmp_root/$manifest" "$script_path" "$action" \
+      >"$tmp_root/out" 2>"$tmp_root/err" </dev/null && fail "$action принял перечень $manifest"
+    [[ ! -s "$tmp_root/out" ]] || fail "$action: частичный вывод"
+  done
+done
+print -rl -- GIT_NAME MISSING_VALUE > "$tmp_root/incomplete"
+env $personal_env PERSONAL_REQUIRED_PATH="$tmp_root/incomplete" "$script_path" export >"$tmp_root/out" && fail "Неполный экспорт"
+[[ ! -s "$tmp_root/out" ]] || fail "Часть экспорта выведена до ошибки"
+
+mkdir "$tmp_root/bin"
+cat > "$tmp_root/bin/security" <<'EOF'
+#!/bin/sh
+exit "$FAILURE"
+EOF
+cat > "$tmp_root/bin/ya" <<'EOF'
+#!/bin/sh
+case "$REPLY_KIND" in
+  error) printf partial; exit 34 ;;
+  empty) exit 0 ;;
+  multiline) printf 'first\nsecond\n' ;;
+  ok) printf 'synthetic-token\n' ;;
+esac
+EOF
+chmod +x "$tmp_root/bin/"*
+(
+  export PATH="$tmp_root/bin:$PATH" HOME="$tmp_root" USER=tester
+  [[ $(whence -p security) == "$tmp_root/bin/security" && $(whence -p ya) == "$tmp_root/bin/ya" ]] || fail "Не подключены имитации команд"
+  export XDG_CACHE_HOME="$tmp_root/cache" PERSONAL_BACKEND=security
+  export ELIZA_CLIENT_ID=mock ELIZA_CLIENT_SECRET=mock
+  unset ELIZA_TOKEN
+  source "$script_path"
+  FAILURE=13 personal_unset GIT_NAME && fail "Не замечен отказ удаления"
+  FAILURE=44 personal_unset GIT_NAME || fail "Повторное удаление должно быть безопасным"
+  umask 022
+  token="$XDG_CACHE_HOME/tokens/ELIZA_TOKEN"
+  REPLY_KIND=ok personal_refresh_eliza_token
+  assert_eq synthetic-token "$ELIZA_TOKEN" "Первый вход"
+  zmodload zsh/stat
+  zstat -H meta -- "$token"
+  (( (meta[mode] & 8#777) == 8#600 )) || fail "Незащищённый файл токена"
+  zstat -H meta -- "${token:h}"
+  (( (meta[mode] & 8#777) == 8#700 )) || fail "Незащищённый каталог токена"
+  for kind in error empty multiline; do
+    REPLY_KIND=$kind personal_update_eliza_cache "$token" && fail "Непригодный ответ $kind"
+    assert_eq synthetic-token "$(<"$token")" "Сохранён старый токен"
+  done
+  zsystem flock -t 0 -f held "$token.lock"
+  ( REPLY_KIND=ok personal_update_eliza_cache "$token" ) && fail "Параллельное обновление"
+  zsystem flock -u "$held"
+  mv "$token" "$token.original"
+  ln -s "$token.original" "$token"
+  unset ELIZA_TOKEN
+  personal_refresh_eliza_token && fail "Чтение через симлинк"
+  (( ! ${+ELIZA_TOKEN} )) || fail "Секрет прочитан через симлинк"
+)
+
 print "test-personal: ok"

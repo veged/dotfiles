@@ -7,9 +7,12 @@ fi
 
 (( $+functions[_cached_eval] )) || source ~/.profile
 
-fpath+="$HOMEBREW_PREFIX/share/zsh/site-functions"
-source $HOMEBREW_PREFIX/opt/antidote/share/antidote/antidote.zsh
-antidote load
+if [[ ${HOMEBREW_PREFIX:-} == /* ]]; then
+  fpath+="$HOMEBREW_PREFIX/share/zsh/site-functions"
+  if [[ -r "$HOMEBREW_PREFIX/opt/antidote/share/antidote/antidote.zsh" ]]; then
+    source "$HOMEBREW_PREFIX/opt/antidote/share/antidote/antidote.zsh" && antidote load
+  fi
+fi
 
 # The next line updates PATH for YDB CLI.
 if [ -f ~/ydb/path.bash.inc ]; then source ~/ydb/path.bash.inc; fi
@@ -17,11 +20,21 @@ if [ -f ~/ydb/path.bash.inc ]; then source ~/ydb/path.bash.inc; fi
 # The next line updates PATH for Yandex Cloud Private CLI.
 if [ -f ~/ycp/path.bash.inc ]; then source ~/ycp/path.bash.inc; fi
 
-[[ $TERM_PROGRAM == 'iTerm.app' ]] && source ~/.iterm2_shell_integration.zsh
+[[ $TERM_PROGRAM == 'iTerm.app' && -r ~/.iterm2_shell_integration.zsh ]] && source ~/.iterm2_shell_integration.zsh
 if [[ "$TERM_PROGRAM" == "vscode" ]]; then
   local _vscode_si=${XDG_CACHE_HOME:-$HOME/.cache}/vscode-shell-integration-path
-  [[ -s $_vscode_si ]] || code --locate-shell-integration-path zsh > $_vscode_si 2>/dev/null
-  [[ -s $_vscode_si ]] && . "$(<$_vscode_si)"
+  local _vscode_path=''
+  if [[ -f $_vscode_si && -O $_vscode_si && ! -L $_vscode_si ]]; then
+    _vscode_path=$(<"$_vscode_si")
+  fi
+  if [[ $_vscode_path != /* || ! -f $_vscode_path || ! -r $_vscode_path ]]; then
+    _vscode_path=$(code --locate-shell-integration-path zsh 2>/dev/null) || _vscode_path=''
+    if [[ $_vscode_path == /* && -f $_vscode_path && -r $_vscode_path && ! -L $_vscode_si ]]; then
+      mkdir -p "${_vscode_si:h}" && print -r -- "$_vscode_path" >| "$_vscode_si"
+    fi
+  fi
+  [[ $_vscode_path == /* && -f $_vscode_path && -r $_vscode_path ]] && source "$_vscode_path"
+  unset _vscode_path _vscode_si
 fi
 
 setopt hist_ignore_all_dups append_history hist_ignore_space
@@ -153,10 +166,17 @@ set-prompt() {
 
 # VCS status
 set-vcs() {
-  local git_branch=$(git rev-parse --abbrev-ref HEAD 2> /dev/null)
-  if [[ -n ${git_branch} ]]; then
+  local git_state git_branch changes
+  if git_state=$(LC_ALL=C git --no-optional-locks status --porcelain=v1 --branch --untracked-files=no 2>/dev/null) &&
+      [[ $git_state == '## '* ]]; then
+    git_branch=${${git_state%%$'\n'*}#'## '}
+    git_branch=${git_branch%%...*}
+    git_branch=${git_branch#'No commits yet on '}
+    git_branch=${git_branch#'Initial commit on '}
+    [[ $git_branch != 'HEAD (no branch)' ]] || git_branch=HEAD
+    [[ $git_state != *$'\n'* ]] || changes=${git_state#*$'\n'}
     current_vcs 'git'
-    CURRENT_VCS_BRANCH=$(print_vcs_branch "$(git status --porcelain 2>/dev/null)" "$git_branch")
+    CURRENT_VCS_BRANCH=$(print_vcs_branch "$changes" "$git_branch")
   else
     local arc_info=("${(f)$(arc info 2>/dev/null)}")
     local arc_branch=${${(M)arc_info:#branch:*}#branch: }
@@ -173,21 +193,28 @@ set-vcs() {
 print_vcs_branch() {
   local vcs_status=("${(f)1}")
 
-  if [[ ${(M)vcs_status:#[MADRCU][ MADRCU]*} ]]; then # staged
+  if [[ ${(M)vcs_status:#[MADRCUT][ MADRCUT]*} ]]; then # staged
     print -n "%F{yellow}"
-  elif [[ ${(M)vcs_status:# [MADRCU]*} ]]; then # unstaged
+  elif [[ ${(M)vcs_status:# [MADRCUT]*} ]]; then # unstaged
     print -n "%F{red}"
   else
     print -n "%F{green}"
   fi
 
-  print -n "$2%f"
+  print -rn -- "${2//\%/%%}%f"
 }
 
 export CURRENT_VCS=''
-alias st='echo "Not in any VCS folder!"'
 current_vcs() {
-  if [[ $CURRENT_VCS != $1 ]]; then
+  if [[ -z $1 ]]; then
+    if [[ -n $CURRENT_VCS || -z ${aliases[st]:-} ]]; then
+      export CURRENT_VCS=''
+      local short
+      for short in cl st di ad ci co pu up br re fe lo; do
+        alias "$short"='print -ru2 -- "Текущий каталог вне репозитория."'
+      done
+    fi
+  elif [[ $CURRENT_VCS != $1 ]]; then
     export CURRENT_VCS="$1"
     alias cl="$CURRENT_VCS clone"
     alias st="$CURRENT_VCS status"
@@ -203,6 +230,7 @@ current_vcs() {
     alias lo='$CURRENT_VCS log'
   fi
 }
+current_vcs ''
 
 ZSH_PROMPT_TOP_LEFT() { echo "%{$([ ${+functions[iterm2_prompt_mark]} -eq 1 ] && iterm2_prompt_mark)%}%F{yellow}%~%f"}
 ZSH_PROMPT_TOP_RIGHT() { echo $CURRENT_VCS_BRANCH }
@@ -215,8 +243,7 @@ export ZSH_THEME_GIT_PROMPT_CLEAN='%F{green}'
 
 set-title() {
   local title=$(print -Pn "%~")
-  print -Pn "\e]0;$title\a"
-  [[ $TERM == 'xterm-kitty' ]] && kitty @ set-window-title "$title"
+  printf '\e]0;%s\a' "${title//[[:cntrl:]]/}"
 }
 
 setopt no_prompt_{bang,subst} prompt_{cr,percent,sp}
@@ -263,7 +290,7 @@ _fzf_comprun() {
 
   case "$command" in
     cd) fzf --preview 'eza --icons=always --color=always --tree --level=3 {} | head -200' "$@" ;;
-    export|unset) fzf --preview "eval 'echo \$'{}" "$@" ;;
+    export|unset) fzf --no-preview "$@" ;;
     ssh) fzf --preview 'dig {}' "$@" ;;
     *) fzf --preview 'bat -n --color=always --line-range :500 {}' "$@" ;;
   esac
@@ -276,7 +303,7 @@ zstyle ":completion:*:descriptions" format "[%d]"
 
 zstyle ':fzf-tab:complete:*' fzf-min-height 9
 zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza --tree --level=3 --color=always --icons $realpath'
-zstyle ':fzf-tab:complete:export|unset' fzf-preview "eval 'echo \$'$realpath"
+zstyle ':fzf-tab:complete:(export|unset):*' fzf-preview ''
 zstyle ':fzf-tab:complete:*' fzf-preview 'bat -n --color=always --line-range :500 $realpath'
 
 # disable sort when completing `git checkout`
@@ -298,14 +325,31 @@ zstyle ':fzf-tab:*' accept-line enter
 
 _cached_eval zoxide-zsh zoxide init zsh
 
-source $HOME/.config/broot/launcher/bash/br
+[[ ! -r "$HOME/.config/broot/launcher/bash/br" ]] || source "$HOME/.config/broot/launcher/bash/br"
 
 # Dark and light modes
 
+zmodload zsh/datetime
+typeset -gi _theme_next_check=0
+_sync_nvim_background() {
+  local entry socket
+  (( $+commands[lsof] && $+commands[nvim] )) || return 0
+  lsof -a -u "$UID" -c nvim -U -Fn 2>/dev/null | while IFS= read -r entry; do
+    [[ $entry == n/* ]] || continue
+    socket=${entry#n}
+    [[ -S $socket && -O $socket && ${socket:t} == nvim.* ]] || continue
+    nvim --server "$socket" --remote-expr "execute('set background=$1')"
+  done
+}
+
 set-dark-or-light-mode() {
   {
-    local mode='light'
-    defaults read -g AppleInterfaceStyle 2>/dev/null | grep -q Dark && mode='dark'
+    local mode=$DARK_OR_LIGHT_MODE
+    if [[ -z $mode ]] || (( EPOCHSECONDS >= ${_theme_next_check:-0} )); then
+      (( _theme_next_check = EPOCHSECONDS + 5 ))
+      mode='light'
+      [[ $(defaults read -g AppleInterfaceStyle 2>/dev/null) == Dark ]] && mode='dark'
+    fi
     if [[ $DARK_OR_LIGHT_MODE != $mode ]]; then
       export DARK_OR_LIGHT_MODE=$mode
       case "$mode" in
@@ -321,8 +365,7 @@ set-dark-or-light-mode() {
           ;;
       esac
       export FZF_DEFAULT_OPTS="$FZF_DEFAULT_BASE_OPTS $FZF_DEFAULT_COLOR_OPTS"
-      { lsof -U -Fn 2>/dev/null | rg -o '/.*nvim.*' | xargs -L1 -r nvim --remote-send "<Esc><Esc>:set background=$mode<CR>" --server 2>/dev/null } &!
-      # [[ $TERM == 'xterm-kitty' ]] && kitty +kitten themes --reload-in=all $KITTY_THEME
+      _sync_nvim_background "$mode" &!
       _FSH_THEME_APPLIED='switched'
     fi
     if [[ $_FSH_THEME_APPLIED != $DARK_OR_LIGHT_MODE ]] && (( $+functions[fast-theme] )); then
@@ -336,15 +379,8 @@ set-dark-or-light-mode() {
 }
 set-dark-or-light-mode
 
-if [[ $ZSH_EVAL ]]
-then
-  eval "$ZSH_EVAL"
-  unset ZSH_EVAL
-fi
-
-# Токены: читаем персональные переменные + фоново обновляем ELIZA_TOKEN
-if (( $+functions[personal_load_env] )); then
-  personal_load_env
+# Персональные переменные уже загружены в ~/.profile.
+if (( $+functions[personal_refresh_eliza_token] )); then
   personal_refresh_eliza_token
 fi
 

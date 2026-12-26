@@ -1,25 +1,47 @@
+# Команды из проекта запускаются явно, в том числе при унаследованном PATH.
+typeset -U path PATH
+path=("${(@)${(@)${(@M)path:#/*}:a}:#*/node_modules/.bin}")
+(( $#path )) || path=(/usr/bin /bin)
 [ -r "$HOME/.shellenv" ] && . "$HOME/.shellenv"
 
-# Кешированный eval: source из файла, пересоздаёт если нет кеша
-# Сброс: rm ~/.cache/shell-eval/*
+# Подключаем только завершённый вывод текущей версии программы.
 _cached_eval() {
-  local cache=${XDG_CACHE_HOME:-$HOME/.cache}/shell-eval/$1; shift
-  if [[ -s $cache ]]; then
+  local cache=${XDG_CACHE_HOME:-$HOME/.cache}/shell-eval/$1 exe header tmp
+  shift
+  exe=$(whence -p -- "$1") || return 0
+  [[ $exe == /* && -x $exe && ${exe:A} != *[[:cntrl:]]* && $cache == /* && ! -L ${cache:h} && ! -L $cache ]] || return 1
+  if [[ -f $cache && -O $cache && ! $exe -nt $cache ]] &&
+      IFS= read -r header < "$cache" && [[ $header == "# ${exe:A}" ]]; then
     source "$cache"
-  else
-    mkdir -p "${cache:h}"
-    "$@" > "$cache"
-    source "$cache"
+    return
   fi
+  mkdir -p -m 0700 -- "${cache:h}" || return 1
+  [[ -O ${cache:h} ]] || return 1
+  tmp=$(mktemp "$cache.XXXXXX") || return 1
+  {
+    print -r -- "# ${exe:A}" >| "$tmp" || return 1
+    "$exe" "${@:2}" >> "$tmp" || return 1
+    [[ -s $tmp && $(<"$tmp") != "# ${exe:A}" ]] || return 1
+    zsh -fn "$tmp" || return 1
+    mv -f -- "$tmp" "$cache" || return 1
+  } always {
+    [[ ! -f $tmp ]] || rm -f -- "$tmp"
+  }
+  source "$cache"
 }
 
 _cached_eval brew-shellenv /opt/homebrew/bin/brew shellenv
 
-export GOROOT="$HOMEBREW_PREFIX/opt/go/libexec"
+if [[ ${HOMEBREW_PREFIX:-} == /* ]]; then
+  export GOROOT="$HOMEBREW_PREFIX/opt/go/libexec"
+fi
 
-eval "$(fnm env --use-on-cd)"
+if (( $+commands[fnm] )) && _fnm_env=$(fnm env --use-on-cd); then
+  eval "$_fnm_env"
+fi
+unset _fnm_env
 
-export PATH=$HOME/.local/bin:$GOROOT/bin:./node_modules/.bin:$HOME/arcadia:$PATH
+export PATH="$HOME/.local/bin:${GOROOT:+$GOROOT/bin:}$HOME/arcadia:$PATH"
 
 export NODE_EXTRA_CA_CERTS=~/.ssl/YandexInternalRootCA.crt
 
@@ -42,7 +64,7 @@ export LS_COLORS='di=34:ln=35:so=32:pi=33:ex=31:bd=34;46:cd=34;43:su=30;41:sg=30
 
 # Rust
 export PATH="$HOME/.cargo/bin:$PATH"
-. "$HOME/.cargo/env"
+[[ ! -r "$HOME/.cargo/env" ]] || . "$HOME/.cargo/env"
 
 # bun
 [ -s ~/.bun/_bun ] && source ~/.bun/_bun

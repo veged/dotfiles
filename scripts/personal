@@ -16,16 +16,27 @@ personal_required_vars_from_path() {
   emulate -L zsh
   set -euo pipefail
 
-  local manifest_path=${1:-} line name
-  [[ -n "$manifest_path" ]] || personal_die "personal: missing required variables manifest path"
-  [[ -f "$manifest_path" ]] || personal_die "personal: missing required variables manifest: $manifest_path"
-
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    name=${${line%%#*}//[[:space:]]/}
+  setopt extendedglob
+  local manifest_path=${1:-} line name contents
+  local -aU names
+  [[ -f "$manifest_path" && -r "$manifest_path" ]] || {
+    personal_die "personal: не удалось открыть перечень переменных $manifest_path"
+    return 1
+  }
+  contents=$(<"$manifest_path") || return 1
+  for line in "${(@f)contents}"; do
+    name=${line%%\#*}
+    name=${name##[[:space:]]#}
+    name=${name%%[[:space:]]#}
     [[ -z "$name" ]] && continue
-    personal_validate_name "$name"
-    print -r -- "$name"
-  done < "$manifest_path"
+    personal_validate_name "$name" || return 1
+    names+=("$name")
+  done
+  (( $#names )) || {
+    personal_die "personal: пустой перечень переменных $manifest_path"
+    return 1
+  }
+  print -rl -- "${names[@]}"
 }
 
 personal_required_vars() {
@@ -39,7 +50,7 @@ personal_validate_name() {
   emulate -L zsh
   local name=$1
 
-  [[ "$name" =~ '^[A-Z_][A-Z0-9_]*$' ]] || personal_die "personal: invalid variable name: $name"
+  [[ "$name" =~ '^[A-Z_][A-Z0-9_]*$' ]] || personal_die "personal: недопустимое имя переменной $name"
 }
 
 personal_backend() {
@@ -60,20 +71,40 @@ personal_backend() {
     return
   fi
 
-  personal_die "personal: no supported secret storage backend found"
+  personal_die "personal: не найдено поддерживаемое хранилище секретов"
 }
 
 personal_file_store_dir() {
   print -r -- "${PERSONAL_STORE_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles/personal-store}"
 }
 
+personal_private_dir() {
+  local dir=$1
+  [[ "$dir" == /* && ! -L "$dir" ]] || return 1
+  [[ -d "$dir" ]] || mkdir -p -m 0700 -- "$dir" || return 1
+  [[ -O "$dir" && ! -L "$dir" ]] || return 1
+  chmod 0700 "$dir"
+}
+
+# Временный файл создаётся рядом с целевым, поэтому замена атомарна.
+personal_write_private() {
+  local dest=$1 value=$2 tmp
+  [[ ! -L "$dest" && ! -d "$dest" ]] || return 1
+  tmp=$(mktemp "$dest.XXXXXX") || return 1
+  {
+    print -rn -- "$value" >| "$tmp" && chmod 0600 "$tmp" && mv -f -- "$tmp" "$dest"
+  } always {
+    [[ ! -f "$tmp" ]] || rm -f -- "$tmp"
+  }
+}
+
 personal_storage_get() {
   emulate -L zsh
   set -euo pipefail
 
-  local name=$1 backend file_path
-  personal_validate_name "$name"
-  backend=$(personal_backend)
+  local name=$1 backend file_path value
+  personal_validate_name "$name" || return 1
+  backend=${PERSONAL_BACKEND:-$(personal_backend)} || return 1
 
   case "$backend" in
     security)
@@ -83,12 +114,13 @@ personal_storage_get() {
       secret-tool lookup dotfiles-variable "$name" account "$USER"
       ;;
     file)
-      file_path="$(personal_file_store_dir)/$name"
-      [[ -r "$file_path" ]] || return 1
-      < "$file_path"
+      file_path="${PERSONAL_STORE_DIR:-$(personal_file_store_dir)}/$name"
+      [[ -f "$file_path" && -r "$file_path" && ! -L "$file_path" && ! -L "${file_path:h}" ]] || return 1
+      value=$(<"$file_path") || return 1
+      print -rn -- "$value"
       ;;
     *)
-      personal_die "personal: unsupported backend: $backend"
+      personal_die "personal: неподдерживаемое хранилище $backend"
       ;;
   esac
 }
@@ -97,9 +129,9 @@ personal_storage_set() {
   emulate -L zsh
   set -euo pipefail
 
-  local name=$1 value=$2 backend dir file_path
-  personal_validate_name "$name"
-  backend=$(personal_backend)
+  local name=$1 value=$2 backend dir
+  personal_validate_name "$name" || return 1
+  backend=$(personal_backend) || return 1
 
   case "$backend" in
     security)
@@ -110,14 +142,11 @@ personal_storage_set() {
       ;;
     file)
       dir=$(personal_file_store_dir)
-      mkdir -p "$dir"
-      chmod 0700 "$dir"
-      file_path="$dir/$name"
-      print -rn -- "$value" > "$file_path"
-      chmod 0600 "$file_path"
+      personal_private_dir "$dir" || return 1
+      personal_write_private "$dir/$name" "$value"
       ;;
     *)
-      personal_die "personal: unsupported backend: $backend"
+      personal_die "personal: неподдерживаемое хранилище $backend"
       ;;
   esac
 }
@@ -127,22 +156,24 @@ personal_storage_unset() {
   set -euo pipefail
 
   local name=$1 backend file_path
-  personal_validate_name "$name"
-  backend=$(personal_backend)
+  personal_validate_name "$name" || return 1
+  backend=$(personal_backend) || return 1
 
   case "$backend" in
     security)
-      security delete-generic-password -a "$USER" -D "environment variable" -s "$name" >/dev/null 2>&1 || true
+      # errSecItemNotFound (-25300) в коде завершения процесса.
+      security delete-generic-password -a "$USER" -D "environment variable" -s "$name" >/dev/null 2>&1 || [[ $? == 44 ]]
       ;;
     secret-tool)
-      secret-tool clear dotfiles-variable "$name" account "$USER" >/dev/null 2>&1 || true
+      secret-tool clear dotfiles-variable "$name" account "$USER" >/dev/null
       ;;
     file)
       file_path="$(personal_file_store_dir)/$name"
-      rm -f "$file_path"
+      [[ ! -L "${file_path:h}" ]] || return 1
+      rm -f -- "$file_path"
       ;;
     *)
-      personal_die "personal: unsupported backend: $backend"
+      personal_die "personal: неподдерживаемое хранилище $backend"
       ;;
   esac
 }
@@ -150,7 +181,7 @@ personal_storage_unset() {
 personal_has_env() {
   emulate -L zsh
   local name=$1
-  personal_validate_name "$name"
+  personal_validate_name "$name" || return 1
   [[ -n "${(P)name:-}" ]]
 }
 
@@ -159,9 +190,9 @@ personal_get() {
   set -euo pipefail
 
   local name=$1 value
-  personal_validate_name "$name"
+  personal_validate_name "$name" || return 1
 
-  if value=$(personal_storage_get "$name" 2>/dev/null); then
+  if value=$(personal_storage_get "$name" 2>/dev/null) && [[ -n "$value" ]]; then
     print -r -- "$value"
     return
   fi
@@ -178,10 +209,16 @@ personal_load_named_env() {
   emulate -L zsh
   set -euo pipefail
 
-  local name value
+  local name value backend
+  backend=$(personal_backend 2>/dev/null) || backend=''
+  local PERSONAL_BACKEND=$backend
   for name in "$@"; do
-    value=$(personal_get "$name" 2>/dev/null) || continue
-    export "$name=$value"
+    personal_validate_name "$name" || return 1
+    if [[ -n $backend ]] && value=$(personal_storage_get "$name" 2>/dev/null) && [[ -n $value ]]; then
+      export "$name=$value" || return 1
+    elif personal_has_env "$name"; then
+      export "$name" || return 1
+    fi
   done
 }
 
@@ -189,12 +226,9 @@ personal_load_manifest() {
   emulate -L zsh
   set -euo pipefail
 
-  local manifest_path=${1:-}
   local names
-  [[ -n "$manifest_path" ]] || personal_die "Usage: personal_load_manifest MANIFEST_PATH"
-
-  names=("${(@f)$(personal_required_vars_from_path "$manifest_path")}")
-  personal_load_named_env "${names[@]}"
+  names=$(personal_required_vars_from_path "${1:-}") || return 1
+  personal_load_named_env "${(@f)names}"
 }
 
 personal_set() {
@@ -202,18 +236,20 @@ personal_set() {
   set -euo pipefail
 
   local name=${1:-} value
-  [[ -n "$name" ]] || personal_die "Usage: personal set NAME [VALUE]"
-  personal_validate_name "$name"
+  personal_validate_name "$name" || return 1
 
   if (( $# >= 2 )); then
     value=$2
   else
     print -n -- "Значение переменной $name: "
-    read -rs value
+    read -rs value || return 1
     print
   fi
 
-  [[ -n "$value" ]] || personal_die "personal: empty value for $name"
+  [[ -n "$value" ]] || {
+    personal_die "personal: пустое значение $name"
+    return 1
+  }
   personal_storage_set "$name" "$value"
 }
 
@@ -222,7 +258,6 @@ personal_unset() {
   set -euo pipefail
 
   local name=${1:-}
-  [[ -n "$name" ]] || personal_die "Usage: personal unset NAME"
   personal_storage_unset "$name"
 }
 
@@ -230,17 +265,18 @@ personal_check() {
   emulate -L zsh
   set -euo pipefail
 
-  local name missing=0
-  for name in $(personal_required_vars); do
+  local names name missing=0
+  names=$(personal_required_vars) || return 1
+  for name in "${(@f)names}"; do
     if personal_get "$name" >/dev/null 2>&1; then
       print -r -- "$name: ok"
     else
-      print -r -- "$name: missing"
+      print -r -- "$name: отсутствует"
       missing=1
     fi
   done
 
-  (( missing == 0 )) || print -u2 -- "Run ./scripts/personal setup to fill missing values."
+  (( missing == 0 )) || print -u2 -- "${1:-Запустите ./scripts/personal setup, чтобы задать недостающие значения.}"
   return "$missing"
 }
 
@@ -248,29 +284,26 @@ personal_setup() {
   emulate -L zsh
   set -euo pipefail
 
-  local name value
+  local names name value
+  names=$(personal_required_vars) || return 1
 
   print -r -- "Эти персональные переменные нужны для работы dotfiles, но не могут храниться в репозитории."
   print -r -- "Значения будут сохранены в системное хранилище секретов."
   print
 
-  for name in $(personal_required_vars); do
-    if personal_storage_get "$name" >/dev/null 2>&1; then
+  for name in "${(@f)names}"; do
+    if value=$(personal_storage_get "$name" 2>/dev/null) && [[ -n "$value" ]]; then
       print -r -- "$name: уже задано"
       continue
     fi
 
     if personal_has_env "$name"; then
-      personal_storage_set "$name" "${(P)name}"
+      personal_storage_set "$name" "${(P)name}" || return 1
       print -r -- "$name: сохранено из окружения"
       continue
     fi
 
-    print -n -- "Значение переменной $name: "
-    read -rs value
-    print
-    [[ -n "$value" ]] || personal_die "personal: empty value for $name"
-    personal_storage_set "$name" "$value"
+    personal_set "$name" || return 1
   done
 }
 
@@ -278,11 +311,14 @@ personal_export() {
   emulate -L zsh
   set -euo pipefail
 
-  local name value
-  for name in $(personal_required_vars); do
+  local names name value
+  local -a exports
+  names=$(personal_required_vars) || return 1
+  for name in "${(@f)names}"; do
     value=$(personal_get "$name") || return 1
-    print -r -- "export $name=${(q)value}"
+    exports+=("export $name=${(q)value}")
   done
+  print -rl -- "${exports[@]}"
 }
 
 personal_publish_launchctl() {
@@ -303,10 +339,9 @@ personal_load_env() {
   emulate -L zsh
   set -euo pipefail
 
-  local personal_vars=("${(@f)$(personal_required_vars)}")
   local launchctl_vars=(BTT_MCP_TOKEN SOURCECRAFT_PAT SOURCECRAFT_ENTERPRISE_PAT)
 
-  personal_load_named_env "${personal_vars[@]}"
+  personal_load_manifest "$(personal_required_path)" || return 1
 
   if [[ -n "${GIT_NAME:-}" && -n "${GIT_EMAIL:-}" ]]; then
     export GIT_AUTHOR_NAME="$GIT_NAME"
@@ -318,50 +353,98 @@ personal_load_env() {
   personal_publish_launchctl "${launchctl_vars[@]}"
 }
 
+# В macOS без timeout используем Python из Brewfile.
+personal_ya() {
+  emulate -L zsh
+  local limiter=${commands[timeout]:-${commands[gtimeout]:-}}
+  (( $+commands[ya] )) || return 1
+  if [[ -n "$limiter" ]]; then
+    "$limiter" -k 2 20 "${commands[ya]}" "$@"
+  elif (( $+commands[python3] )); then
+    python3 -I -c '
+import subprocess, sys
+try:
+    sys.exit(subprocess.run(sys.argv[1:], timeout=20).returncode)
+except subprocess.TimeoutExpired:
+    sys.exit(124)
+' "${commands[ya]}" "$@"
+  else
+    return 1
+  fi
+}
+
+personal_update_eliza_cache() {
+  emulate -L zsh
+  local token_path=$1 lock=$1.lock fd value
+  zmodload zsh/system || return 1
+  [[ ! -L "$lock" ]] || return 1
+  : >> "$lock" || return 1
+  zsystem flock -t 0 -f fd "$lock" 2>/dev/null || return 1
+  {
+    value=$(personal_ya tool fetch-token -client-id "$ELIZA_CLIENT_ID" -client-secret "$ELIZA_CLIENT_SECRET" </dev/null 2>/dev/null) || return 1
+    [[ -n "$value" && "$value" != *[[:space:][:cntrl:]]* ]] || return 1
+    personal_write_private "$token_path" "$value"
+  } always {
+    zsystem flock -u "$fd"
+  }
+}
+
 personal_refresh_eliza_token() {
   emulate -L zsh
   set -euo pipefail
 
-  local dir token_path
+  local dir token_path value
   dir=${XDG_CACHE_HOME:-$HOME/.cache}/tokens
   token_path="$dir/ELIZA_TOKEN"
 
-  mkdir -p "$dir"
-  if [[ -s "$token_path" ]]; then
-    export ELIZA_TOKEN="$(<"$token_path")"
+  personal_private_dir "$dir" || return 1
+  [[ ! -L "$token_path" ]] || return 1
+  if [[ -f "$token_path" && -O "$token_path" && -s "$token_path" ]]; then
+    chmod 0600 "$token_path" || return 1
+    value=$(<"$token_path") || return 1
+    if [[ -n "$value" && "$value" != *[[:space:][:cntrl:]]* ]]; then
+      export ELIZA_TOKEN="$value"
+    fi
   fi
 
   (( $+commands[ya] )) || return 0
   [[ -n "${ELIZA_CLIENT_ID:-}" && -n "${ELIZA_CLIENT_SECRET:-}" ]] || return 0
 
-  {
-    ya tool fetch-token -client-id "$ELIZA_CLIENT_ID" -client-secret "$ELIZA_CLIENT_SECRET" > "$token_path" 2>/dev/null
-  } &!
+  if [[ -n ${ELIZA_TOKEN:-} ]]; then
+    personal_update_eliza_cache "$token_path" &!
+  elif personal_update_eliza_cache "$token_path"; then
+    # При первом входе токен нужен уже в текущем процессе.
+    export ELIZA_TOKEN="$(<"$token_path")"
+  fi
 }
 
 personal_configure_git_filter() {
   emulate -L zsh
   set -euo pipefail
 
-  personal_load_env
-  [[ -n "${ELIZA_API_HOST:-}" ]] || personal_die "personal: ELIZA_API_HOST is required to configure git filters"
+  local host
+  host=$(personal_get ELIZA_API_HOST) || host=''
+  [[ "$host" =~ '^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)*$' ]] || {
+    personal_die "personal: для фильтров Git укажите имя узла ELIZA_API_HOST"
+    return 1
+  }
 
-  git config filter.eliza-url.clean "sd -s \"$ELIZA_API_HOST\" \"ELIZA_API_HOST\" -f -"
-  git config filter.eliza-url.smudge "sd -s \"ELIZA_API_HOST\" \"$ELIZA_API_HOST\" -f -"
+  git config filter.eliza-url.clean "sd -s \"$host\" \"ELIZA_API_HOST\" -f -" || return 1
+  git config filter.eliza-url.smudge "sd -s \"ELIZA_API_HOST\" \"$host\" -f -"
 }
 
 personal_usage() {
   cat <<'EOF'
-Usage: ./scripts/personal COMMAND [ARGS]
+Использование: ./scripts/personal КОМАНДА [АРГУМЕНТЫ]
 
-Commands:
-  setup                 Ask for missing required values and store them.
-  check                 Verify required values are present.
-  set NAME [VALUE]      Store a value.
-  get NAME              Print a value.
-  unset NAME            Remove a stored value.
-  export                Print shell exports for required values.
-  configure-git-filter  Configure the ELIZA_API_HOST git clean/smudge filter.
+Команды:
+  setup                 Запросить и сохранить недостающие значения.
+  check                 Проверить наличие обязательных переменных.
+  set ИМЯ [ЗНАЧЕНИЕ]    Сохранить значение.
+  get ИМЯ               Напечатать значение.
+  unset ИМЯ             Удалить значение из хранилища.
+  export                Напечатать команды экспорта обязательных переменных.
+  configure-git-filter  Настроить фильтры Git для ELIZA_API_HOST.
 EOF
 }
 
@@ -385,7 +468,7 @@ personal_main() {
     export) personal_export "$@" ;;
     configure-git-filter) personal_configure_git_filter "$@" ;;
     help|--help|-h) personal_usage ;;
-    *) personal_die "personal: unknown command: $command" ;;
+    *) personal_die "personal: неизвестная команда $command" ;;
   esac
 }
 

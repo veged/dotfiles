@@ -1,8 +1,13 @@
 export AGENT_BROWSER_IDLE_TIMEOUT_MS=3600000
-
 if [[ ! -o interactive ]]; then
-  eval "$(/opt/homebrew/bin/brew shellenv)"
-  export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.bun/bin:./node_modules/.bin:$PATH"
+  typeset -U path PATH
+  path=("${(@)${(@)${(@M)path:#/*}:a}:#*/node_modules/.bin}")
+  (( $#path )) || path=(/usr/bin /bin)
+  if [[ -x /opt/homebrew/bin/brew ]] && _brew_env=$(/opt/homebrew/bin/brew shellenv); then
+    eval "$_brew_env"
+  fi
+  unset _brew_env
+  export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$HOME/.bun/bin:$PATH"
   return
 fi
 
