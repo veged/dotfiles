@@ -10,7 +10,6 @@
   "mattpocock/skills#6acc160e4e0cd062dbbbd7a1b26ae92855edf07e:skills/in-progress": "*",
   "mattpocock/skills#6acc160e4e0cd062dbbbd7a1b26ae92855edf07e:skills/misc": "*",
   "mattpocock/skills#6acc160e4e0cd062dbbbd7a1b26ae92855edf07e:skills/productivity": "*",
-  "terraphim/codex-skills#047d5b01e6abad817d6ec64fd060741158a96c29": "rust-development",
   "robonuggets/gauntlet-loop#9b1975a1b8f01981f3f1e6b667ad3aaf907178ea": "gauntlet-loop",
   "wrong-nebula/sculta#72f85d57e766fcaab7cf7d23e638c77cd653566a": "sculta",
   "veged/caveman#f9a3eb1adbe2890217edffe48325619ae62a62e3:skills": "caveman",
@@ -38,7 +37,14 @@
   "openai/codex#57f42a81131ccf5933e7ec5dc659c381eeb5d72b:codex-rs/skills/src/assets/samples/plugin-creator": "*",
   "~/arcadia/ai/artifacts/skills/infra/arc": "*",
   "~/arcadia/ai/artifacts/skills/community/intrasearch": "*",
-  "~/arcadia/ai/artifacts/skills/community/lpc-custom-js": "*",
+  "~/arcadia/ai/artifacts/skills/skill-store/lpc": "lpc",
+  "~/arcadia/ai/artifacts/skills/skill-store/abc": "abc",
+  "~/arcadia/ai/artifacts/skills/skill-store/calendar": "calendar",
+  "~/.skillstore/skills/yandex-calendar": "yandex-calendar",
+  "~/arcadia/ai/artifacts/skills/skill-store/store": "store",
+  "~/arcadia/ai/artifacts/skills/skill-store/datalens": "datalens",
+  "~/arcadia/ai/artifacts/skills/skill-store/practicum-presentation": "practicum-presentation",
+  "~/arcadia/ai/artifacts/skills/skill-store/survey-insights": "survey-insights",
   "~/arcadia/ai/artifacts/skills/teams/techplatform/arc-code-search": "*",
   "ssh://ssh.sourcecraft.dev/veged/slidev-theme-practicum.git#588ec50a03b24cc6212443c9606ee1809940bbb9": "slidev-practicum"
 }

@@ -58,6 +58,14 @@ ai/skills/
 
 ## Установка
 
+Для `calendar` нужен каталог навыка в подключённой Аркадии. Для `yandex-calendar` используй отдельный каталог SkillStore, чтобы версия скрипта не зависела от ревизии Аркадии. Перед первой сборкой подготовь источник из корня dotfiles с помощью `store` из Аркадии или его установленной копии в `~/.agents/skills/store`.
+
+```bash
+timeout 60 bash ~/arcadia/ai/artifacts/skills/skill-store/store/scripts/store.sh install yandex-calendar --version 16.0.0 --skills-root "$HOME/.skillstore/skills" < /dev/null
+```
+
+Для перехода на новую версию повтори команду с нужным номером и запусти `./scripts/install-skills --update`. Сборка копирует пакет из локального каталога SkillStore.
+
 ```bash
 ./scripts/install-skills
 ./scripts/install-skills --update
