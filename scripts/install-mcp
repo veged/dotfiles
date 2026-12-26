@@ -204,26 +204,38 @@ codex_root_keys() {
   ' "$1"
 }
 
+# Ключи, которые приложение Codex меняет само (выбор модели в интерфейсе): значение живого файла выигрывает у шаблона,
+# шаблон задаёт их только для первой установки.
+codex_app_owned_root_keys() {
+  print -r -- model
+  print -r -- model_reasoning_effort
+}
+
 # Переносит из живого config.toml Codex корневые ключи и таблицы, которых рендер не определяет: их пишет само приложение
 # (node_repl, связки @openai-*, доверие проектов, desktop). Управляемыми считаются таблицы из шаблона, mcp_servers.<имя из реестра>
 # и plugins."…@dotfiles-local".
 # shortcut: таблица, убранная из шаблона, остаётся в живом файле как приложенческая, удалить её нужно вручную; добавить журнал управляемых таблиц, если такие удаления станут регулярными.
 codex_merge_app_content() {
   local rendered_path=$1 live_path=$2 manifest_path=$3
-  local work_dir='' root_fragment='' tables_fragment=''
+  local work_dir='' root_fragment='' tables_fragment='' carried_keys=''
 
   if [[ -f "$live_path" ]]; then
     # Списки передаются файлами: awk в macOS не принимает -v со значениями из нескольких строк.
     work_dir=$(mktemp -d "${TMPDIR:-/tmp}/codex-app-content.XXXXXX")
     root_fragment="$work_dir/root"
     tables_fragment="$work_dir/tables"
+    carried_keys="$work_dir/carried"
     codex_root_keys "$rendered_path" > "$work_dir/root-keys"
     codex_headers "$rendered_path" > "$work_dir/headers"
+    codex_app_owned_root_keys > "$work_dir/app-owned"
     jq -r 'keys[]' "$manifest_path" > "$work_dir/servers"
+    : > "$carried_keys"
     awk \
       -v root_keys_path="$work_dir/root-keys" \
       -v headers_path="$work_dir/headers" \
       -v servers_path="$work_dir/servers" \
+      -v app_owned_path="$work_dir/app-owned" \
+      -v carried_out="$carried_keys" \
       -v root_out="$root_fragment" \
       -v tables_out="$tables_fragment" '
       function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
@@ -253,6 +265,7 @@ codex_merge_app_content() {
         load(root_keys_path, root_keys)
         load(headers_path, headers)
         load(servers_path, managed_servers)
+        load(app_owned_path, app_owned)
         in_root = 1
       }
       /^[ \t]*\[/ {
@@ -267,7 +280,8 @@ codex_merge_app_content() {
           key = $0
           sub(/[ \t]*=.*$/, "", key)
           gsub(/^[ \t]+|"/, "", key)
-          carry_root = !(key in root_keys)
+          carry_root = !(key in root_keys) || (key in app_owned)
+          if (carry_root && (key in app_owned)) print key > carried_out
         }
         if (carry_root) print $0 > root_out
         next
@@ -277,7 +291,7 @@ codex_merge_app_content() {
     ' "$live_path"
   fi
 
-  awk -v root_path="$root_fragment" -v tables_path="$tables_fragment" '
+  awk -v root_path="$root_fragment" -v tables_path="$tables_fragment" -v carried_path="$carried_keys" '
     function has_content(path,   line, found) {
       if (path == "") return 0
       found = ((getline line < path) > 0)
@@ -288,7 +302,20 @@ codex_merge_app_content() {
       while ((getline line < path) > 0) print line
       close(path)
     }
-    BEGIN { has_root = has_content(root_path); has_tables = has_content(tables_path) }
+    BEGIN {
+      has_root = has_content(root_path); has_tables = has_content(tables_path)
+      if (carried_path != "") {
+        while ((getline line < carried_path) > 0) if (line != "") carried[line] = 1
+        close(carried_path)
+      }
+    }
+    # Строка шаблона с ключом, перенесённым из живого файла, уступает перенесённому значению.
+    !inserted && /^[ \t]*([A-Za-z0-9_.-]+|"[^"]*")[ \t]*=/ {
+      key = $0
+      sub(/[ \t]*=.*$/, "", key)
+      gsub(/^[ \t]+|"/, "", key)
+      if (key in carried) next
+    }
     /^[ \t]*\[/ && !inserted {
       if (has_root) { emit(root_path); print "" }
       inserted = 1

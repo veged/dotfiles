@@ -201,6 +201,7 @@ fi
 [[ -f "$codex_config_path" ]] || fail "missing generated codex config: $codex_config_path"
 [[ -f "$opencode_config_path" ]] || fail "missing generated opencode config: $opencode_config_path"
 [[ -f "$claude_user_path" ]] || fail "missing generated ~/.claude.json"
+ugrep -Fxq 'model = "gpt-6.2-sol"' "$codex_config_path" || fail "fresh codex config must start from the template model"
 [[ "$(stat -f '%Lp' "$claude_user_path" 2>/dev/null || stat -c '%a' "$claude_user_path")" == "600" ]] || fail "~/.claude.json must be chmod 0600"
 [[ "$(jq -r '.theme' "$claude_user_path")" == "dark" ]] || fail "~/.claude.json non-mcp state (theme) lost"
 [[ "$(jq -r '.projects["/tmp/foo"].history | length' "$claude_user_path")" == "2" ]] || fail "~/.claude.json projects state lost"
@@ -413,6 +414,8 @@ HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" --check
 app_root_line='service_tier = "flex"'
 app_tables=$'[mcp_servers.node_repl]\ncommand = "node"\n\n[mcp_servers.node_repl.env]\nNODE_OPTIONS = "--max-old-space-size=512"\n\n[plugins."browser@openai-bundled"]\nenabled = true\n\n[projects."/tmp/app-project"]\ntrust_level = "trusted"'
 stale_tables=$'[mcp_servers.context7]\ncommand = "stale"\n\n[plugins."gone@dotfiles-local"]\nenabled = true'
+# Модель Codex выбирается в приложении: живое значение переживает синхронизацию и не дублируется.
+sd 'model = "gpt-6.2-sol"' 'model = "gpt-app-picked"' "$codex_config_path"
 {
   print -r -- "$app_root_line"
   cat "$codex_config_path"
@@ -430,6 +433,10 @@ for header in '[mcp_servers.node_repl]' '[mcp_servers.node_repl.env]' '[plugins.
 done
 ugrep -Fxq 'NODE_OPTIONS = "--max-old-space-size=512"' "$codex_config_path" || fail "codex app table body lost by --sync-only"
 ugrep -Fxq 'trust_level = "trusted"' "$codex_config_path" || fail "codex app project trust lost by --sync-only"
+[[ "$(ugrep -Fxc 'model = "gpt-app-picked"' "$codex_config_path")" == "1" ]] || fail "codex model picked in the app must survive --sync-only exactly once"
+if ugrep -Fq 'model = "gpt-6.2-sol"' "$codex_config_path"; then
+  fail "template model default must not duplicate the app-picked model"
+fi
 if ugrep -Fq '[mcp_servers.context7]' "$codex_config_path"; then
   fail "stale table of a disabled registry server must be dropped by --sync-only"
 fi

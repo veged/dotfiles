@@ -1,8 +1,9 @@
 skills.max_context_tokens = 3500
 project_doc_max_bytes = 65536
 personality = "pragmatic"
-model = "gpt-6.1-sol"
-model_reasoning_effort = "xhigh"
+# Модель и уровень усилий приложение Codex меняет само: при синхронизации выигрывает живое значение, здесь — значения первой установки.
+model = "gpt-6.2-sol"
+model_reasoning_effort = "high"
 # Запись в рабочие каталоги. Расширение доступа проверяет агент.
 sandbox_mode = "workspace-write"
 approval_policy = "on-request"
@@ -112,7 +113,6 @@ trust_level = "trusted"
 trust_level = "trusted"
 
 [marketplaces.openai-bundled]
-last_updated = "2026-04-17T17:40:16Z"
 source_type = "local"
 source = "$HOME/.codex/.tmp/bundled-marketplaces/openai-bundled"
 
