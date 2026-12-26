@@ -24,13 +24,13 @@ assert_contains() {
 for file in "$instructions" "$projection"; do
   [[ -f "$file" ]] || fail "нет долговечного источника или проекции: $file"
 
-  assert_contains "$file" 'Явный URL или название продукта имеет приоритет' \
+  assert_contains "$file" 'Выбирай систему по явному URL или названию продукта' \
     'приоритет явной системы'
-  assert_contains "$file" 'над словами «задача», «тикет», `issue`, «эпик» и «трекер»' \
+  assert_contains "$file" '«задача», «тикет», `issue`, «эпик», «трекер»' \
     'приоритет явной системы над общими словами'
   assert_contains "$file" '`sourcecraft.dev`' \
     'маршрутизация SourceCraft'
-  assert_contains "$file" 'явно названного SourceCraft используй только' \
+  assert_contains "$file" 'SourceCraft — только `mcp__sourcecraft__*`' \
     'нативные инструменты SourceCraft'
   assert_contains "$file" '`mcp__sourcecraft__*`' \
     'нативные инструменты SourceCraft'
@@ -38,13 +38,15 @@ for file in "$instructions" "$projection"; do
     'сущности SourceCraft'
   assert_contains "$file" '`st.yandex-team.ru`' \
     'маршрутизация Yandex Tracker'
-  assert_contains "$file" 'запросов с TQL' \
+  assert_contains "$file" 'Yandex Tracker или TQL' \
     'маршрутизация TQL'
-  assert_contains "$file" 'навык `tracker` и `mcp__tracker__*`' \
+  assert_contains "$file" 'навык `tracker` и его `scripts/tracker-cli.sh`' \
     'нативные инструменты Yandex Tracker'
+  assert_contains "$file" '`wiki.yandex-team.ru` или Yandex Wiki — навык `wiki`' \
+    'маршрутизация Yandex Wiki'
   assert_contains "$file" '`gh` или GitHub MCP' \
     'маршрутизация GitHub'
-  assert_contains "$file" 'подменяй её другим трекером, веб-интерфейсом или CLI' \
+  assert_contains "$file" 'Не обходи ограничение через другой трекер, веб-интерфейс или CLI' \
     'запрет межсистемной подмены'
 done
 

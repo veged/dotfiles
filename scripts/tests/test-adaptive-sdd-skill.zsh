@@ -76,9 +76,11 @@ for file in "${documents[@]}"; do
   fi
 done
 
+# Явная оговорка про конкретный клиент («в Codex — …») допустима, общая политика — нет.
+instructions_without_client_asides=$(sd '\(в\s+Codex\s+—\s+[^)]*\)' '' < "$instructions")
 for token in wait_agent list_agents send_message fork_turns; do
-  if ugrep -Fq -- "$token" "$instructions"; then
-    fail "общая политика зависит от платформенного поля: $token"
+  if [[ "$instructions_without_client_asides" == *"$token"* ]]; then
+    fail "общая политика зависит от платформенного поля: $token"
   fi
 done
 
