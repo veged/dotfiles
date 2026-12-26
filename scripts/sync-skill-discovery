@@ -2,19 +2,36 @@
 """Сохранить явный вызов подробных навыков без их начальной загрузки."""
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 CLAUDE_FLAG = 'disable-model-invocation: true'
 
 
-def roots(home, manifest):
-    """Пары (корень навыка, claude): для Claude политика живёт во frontmatter SKILL.md, для Codex — в agents/openai.yaml."""
+def direct(home, path):
+    """Запись допустима только внутри копии, без подмены любой части пути."""
+    current = home
+    for part in path.relative_to(home).parts:
+        current /= part
+        if current.is_symlink():
+            print(f'sync-skill-discovery: пропущена ссылка {current}', file=sys.stderr)
+            return False
+    return True
+
+
+def roots(home, manifest, check):
+    """Для Claude политика хранится в SKILL.md, для Codex — в agents/openai.yaml."""
     for name in manifest.get('user_skills', []):
         for directory in ('.agents', '.codex'):
-            yield home / directory / 'skills' / name, False
+            skill = home / directory / 'skills' / name
+            if directory == '.codex' and skill.is_symlink() and os.readlink(skill) == str(home / '.agents/skills' / name):
+                continue
+            yield skill, False
     for package, names in manifest.get('plugins', {}).items():
         package_roots = [
             (home / '.codex/plugins/dotfiles-local' / package, False),
@@ -24,11 +41,44 @@ def roots(home, manifest):
             (home / '.codex/plugins/cache/dotfiles-local' / package, False),
             (home / '.claude/plugins/cache/dotfiles-local' / package, True),
         ):
-            if cache.is_dir():
-                package_roots.extend((p, claude) for p in cache.iterdir() if p.is_dir())
+            if direct(home, cache) and cache.is_dir():
+                package_roots.extend((p, claude) for p in cache.iterdir() if p.is_dir() or p.is_symlink())
         for root, claude in package_roots:
+            if not direct(home, root) or not root.is_dir():
+                continue
+            skills = root / 'skills'
+            # Внутреннюю ссылку адаптера раскрываем по известному пути.
+            if skills.is_symlink() and os.readlink(skills) == '.claude/skills':
+                skills = root / '.claude/skills'
+            if not direct(home, skills):
+                continue
+            if check and root.name == package and 'cache' not in root.relative_to(home).parts:
+                entries = manifest.get('entrypoints', {}).get(package, [])
+                if package == 'cc-blender-skill' and 'entrypoints' not in manifest:
+                    entries = ['text-to-blender', 'blender-pro-workflow']
+                actual = {p.name for p in skills.glob('*') if not p.is_symlink() and (p / 'SKILL.md').is_file()}
+                for missing in sorted(set(names) - actual):
+                    print(f'Не найден навык из политики {skills / missing}', file=sys.stderr)
+                    yield None, claude
+                for unknown in sorted(actual - set(names) - set(entries)):
+                    print(f'Навык вне политики {skills / unknown}', file=sys.stderr)
+                    yield None, claude
             for name in names:
-                yield root / 'skills' / name, claude
+                yield skills / name, claude
+
+
+def write_checked(path, text, expected=None):
+    with tempfile.NamedTemporaryFile(mode='w', dir=path.parent, suffix=path.suffix, delete=False) as stream:
+        tmp = Path(stream.name)
+        stream.write(text)
+    try:
+        if expected is not None and read_yaml(tmp) != expected:
+            raise RuntimeError(f'Проверка сохранения полей не пройдена: {path}')
+        if path.exists():
+            shutil.copymode(path, tmp)
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def read_yaml(path):
@@ -62,11 +112,9 @@ def apply(root, check):
     else:
         updated = 'policy:\n  allow_implicit_invocation: false\n'
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(updated)
     expected = dict(metadata)
     expected['policy'] = {**policy, 'allow_implicit_invocation': False}
-    if read_yaml(path) != expected:
-        raise RuntimeError(f'Проверка сохранения полей не пройдена: {path}')
+    write_checked(path, updated, expected)
     return True
 
 
@@ -84,7 +132,7 @@ def apply_claude(root, check):
     if check:
         return True
     lines = [line for line in lines if not line.startswith('disable-model-invocation:')] + [CLAUDE_FLAG]
-    path.write_text('---\n' + '\n'.join(lines) + separator + body)
+    write_checked(path, '---\n' + '\n'.join(lines) + separator + body)
     return True
 
 
@@ -103,8 +151,14 @@ def main():
         raise ValueError('Недопустимое имя в discovery.json')
     seen = set()
     changed = 0
-    for root, claude in roots(args.home, manifest):
-        if not (root / 'SKILL.md').is_file():
+    for root, claude in roots(args.home, manifest, args.check):
+        if root is None:
+            changed += 1
+            continue
+        instruction = root / 'SKILL.md'
+        if not direct(args.home, instruction) or not instruction.is_file():
+            continue
+        if not claude and not direct(args.home, root / 'agents/openai.yaml'):
             continue
         key = (root.resolve(), claude)
         if key in seen:

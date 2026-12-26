@@ -2,6 +2,7 @@
 """Проверка обнаружения навыков без изменения их инструкций и ресурсов."""
 import json
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -10,6 +11,60 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'sync-skill-discovery'
 
 
 class DiscoveryTest(unittest.TestCase):
+    def test_mblode_routes_cover_discovery(self):
+        skills = SCRIPT.parents[1] / 'ai/skills'
+        expected = json.loads((skills / 'discovery.json').read_text())['plugins']['mblode']
+        text = (skills / 'mblode/SKILL.md').read_text()
+        routes = [name for line in text.splitlines() if line.startswith('* ')
+                  for name in re.findall(r'`([a-z][a-z0-9-]*)`', line)]
+        self.assertCountEqual(routes, expected)
+
+    def test_external_links_are_never_written(self):
+        with tempfile.TemporaryDirectory(prefix='discovery-links-') as directory:
+            root = Path(directory)
+            home = root / 'home'
+            outside = root / 'work'
+            manifest = root / 'discovery.json'
+            manifest.write_text(json.dumps({'user_skills': ['alias', 'meta', 'file'],
+                                            'plugins': {'kit': ['audit']}}))
+            text = '---\nname: audit\n---\nОписание\n'
+            (outside / 'skills/audit').mkdir(parents=True)
+            (outside / 'skills/audit/SKILL.md').write_text(text)
+            (outside / 'SKILL.md').write_text(text)
+            (outside / 'yaml').write_text('policy: {}\n')
+            for alias in ['.codex/plugins/dotfiles-local/kit', '.claude/plugins/cache/dotfiles-local/kit/1.0',
+                          '.agents/skills/alias']:
+                link = home / alias
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(outside, target_is_directory=True)
+            for name in ['meta', 'file']:
+                skill = home / '.agents/skills' / name
+                skill.mkdir()
+                (skill / 'SKILL.md').write_text(text)
+                if name == 'meta':
+                    (skill / 'agents').symlink_to(outside)
+                else:
+                    (skill / 'agents').mkdir()
+                    (skill / 'agents/openai.yaml').symlink_to(outside / 'yaml')
+            portable = home / '.agents/plugins/dotfiles-local/plugins/kit'
+            (portable / '.claude/skills/audit').mkdir(parents=True)
+            (portable / '.claude/skills/audit/SKILL.md').write_text(text)
+            (portable / 'skills').symlink_to('.claude/skills')
+            command = [str(SCRIPT), '--home', str(home), '--manifest', str(manifest)]
+            result = subprocess.run(command, capture_output=True, text=True, check=True)
+            self.assertIn('пропущена ссылка', result.stderr)
+            self.assertEqual((outside / 'SKILL.md').read_text(), text)
+            self.assertEqual((outside / 'skills/audit/SKILL.md').read_text(), text)
+            self.assertEqual((outside / 'yaml').read_text(), 'policy: {}\n')
+            self.assertFalse(any(outside.rglob('openai.yaml')))
+            self.assertIn('disable-model-invocation: true', (portable / 'skills/audit/SKILL.md').read_text())
+            subprocess.run([*command, '--check'], capture_output=True, check=True)
+            (portable / 'skills/audit').rename(portable / 'skills/new')
+            result = subprocess.run([*command, '--check'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('Не найден навык', result.stderr)
+            self.assertIn('Навык вне политики', result.stderr)
+
     def test_sync_preserves_metadata_and_resources(self):
         with tempfile.TemporaryDirectory(prefix='skill-discovery-') as directory:
             root = Path(directory)
