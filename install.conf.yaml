@@ -41,9 +41,6 @@
       path: codex/hooks.json
     ~/.codex/chat-title-prompt.md:
       path: codex/chat-title-prompt.md
-    ~/.agents/instructions/:
-      glob: true
-      path: ai/instructions/*.md
     ~/.remarkrc.json:
       path: tools/remark/remarkrc.json
     ~/.local/bin/remark:
@@ -62,14 +59,13 @@
       path: scripts/fabric
 
 - shell:
-  - [git submodule update --init --recursive, Installing submodules]
-  - [./scripts/personal check, Checking personal variables]
-  - [brew bundle --file=Brewfile, Installing Homebrew packages]
-  - [./scripts/install-skills, Syncing AI skills]
-  - [./scripts/install-plugins, Installing local Codex plugins]
-  - [./scripts/install-mcp, Syncing MCP runtimes and generated configs]
-  - [./scripts/install-blender-extensions, Installing Blender extensions]
-  - [./scripts/install-remark, Installing remark toolchain]
-  - [./scripts/install-openspec, Installing OpenSpec toolchain]
-  - [./scripts/install-fabric, Configuring Fabric → Codex bridge]
-  - [./scripts/personal configure-git-filter, Configuring git clean/smudge filter for internal URLs]
+  - [./scripts/personal check, Проверка персональных переменных]
+  - [brew bundle --file=Brewfile, Установка пакетов Homebrew]
+  - [./scripts/install-skills, Синхронизация навыков]
+  - [./scripts/install-plugins, Установка плагинов для ассистентов]
+  - [./scripts/install-mcp, Синхронизация команд MCP и настроек клиентов]
+  - [./scripts/install-blender-extensions, Установка расширений Blender]
+  - [./scripts/install-remark, Установка remark]
+  - [./scripts/install-openspec, Установка OpenSpec]
+  - [./scripts/install-fabric, Настройка моста Fabric для Codex]
+  - [./scripts/personal configure-git-filter, Настройка фильтра внутренних адресов Git]
