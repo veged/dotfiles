@@ -1,5 +1,39 @@
 {
   "plugins": {
+    "cc-blender-skill": [
+      "animation-quality-gate",
+      "atlas-uv-fitting",
+      "blender-animation",
+      "blender-cameras",
+      "blender-export",
+      "blender-lighting",
+      "blender-materials",
+      "blender-modeling",
+      "blender-rendering",
+      "blender-skill-harmonizer",
+      "blender-uv-texturing",
+      "closed-surface-uv-coverage",
+      "contour-to-mesh",
+      "fit-repair-optimizer",
+      "landmark-fit-repair",
+      "mascot-logo-reconstruction",
+      "multiview-constraint-solver",
+      "multiview-fit-loop",
+      "orbital-hud-motion",
+      "orthographic-registration",
+      "quality-refinement-autoloop",
+      "reference-analysis-validator",
+      "reference-look-calibration",
+      "reference-to-3d",
+      "source-part-segmentation",
+      "texture-driven-mesh-fitting",
+      "texture-state-animation",
+      "wireframe-to-3d"
+    ],
+    "dotfiles": [
+      "install",
+      "uninstall"
+    ],
     "mblode": [
       "planning",
       "codebase-architecture",
@@ -29,6 +63,22 @@
       "seo",
       "test-audit",
       "ui-verification"
+    ],
+    "ponytail": [
+      "ponytail",
+      "ponytail-audit",
+      "ponytail-debt",
+      "ponytail-gain",
+      "ponytail-help",
+      "ponytail-review"
+    ],
+    "ppp": [
+      "ppp"
+    ],
+    "presentation-craft": [
+      "deck-review",
+      "presentation",
+      "slide-authoring"
     ]
   },
   "user_skills": []
