@@ -618,61 +618,139 @@ mv "$codex_rendered_path.merged" "$codex_config_path"
 rm -f "$codex_fragment_path" "$codex_plugins_fragment_path" "$codex_rendered_path"
 
 opencode_fragment_path=$(mktemp "${TMPDIR:-/tmp}/opencode-mcp.XXXXXX")
+opencode_permissions_path=$(mktemp "${TMPDIR:-/tmp}/opencode-permissions.XXXXXX")
 opencode_base_path=$(mktemp "${TMPDIR:-/tmp}/opencode-base.XXXXXX")
 
+# Серверы OpenCode в native V2: mcp.servers.<имя>, отключение через disabled, таймауты раздельно для каталога и вызовов.
 jq '
+  def opencode_client($server):
+    ($server.clients // {} | .opencode // {});
+
+  def opencode_server_disabled($server):
+    opencode_client($server) as $client
+    | if ($client | has("enabled")) then ($client.enabled | not) else ($server.enabled | not) end;
+
+  def opencode_timeout($server):
+    opencode_client($server)
+    | if has("timeout") then {timeout: {catalog: .timeout, execution: .timeout}} else {} end;
+
   def opencode_local($server):
     {
-      enabled: $server.enabled,
       type: "local",
       command: ([$server.command] + ($server.args // []))
-    };
+    }
+    + {disabled: opencode_server_disabled($server)}
+    + opencode_timeout($server);
 
   def opencode_remote($server):
     {
-      enabled: $server.enabled,
-      type: (($server.clients // {} | .opencode // {} | .type) // "remote"),
+      type: (opencode_client($server) | .type // "remote"),
       url: $server.url
     }
     + (
         $server.auth // {} |
         if .type == "bearer_env" then
-          {headers: {Authorization: ("Bearer {env:" + .env + "}")}}
+          # OpenCode V2 включает OAuth для remote-серверов по умолчанию; для авторизации заголовком его отключаем.
+          {oauth: false, headers: {Authorization: ("Bearer {env:" + .env + "}")}}
         else
           {}
         end
       )
-    + (
-        ($server.clients // {} | .opencode // {})
-        | if has("timeout") then
-            {timeout: .timeout}
-          else
-            {}
-          end
-      );
+    + {disabled: opencode_server_disabled($server)}
+    + opencode_timeout($server);
 
   {
-    mcp: (
+    servers: (
       to_entries
       | map(
           if .value.transport == "local" then
-            {
-              key: .key,
-              value: opencode_local(.value)
-            }
+            {key: .key, value: opencode_local(.value)}
           elif .value.transport == "remote" then
-            {
-              key: .key,
-              value: opencode_remote(.value)
-            }
+            {key: .key, value: opencode_remote(.value)}
           else
             error("install-mcp: unsupported transport for " + .key)
           end
         )
       | from_entries
     )
-  }.mcp
+  }
 ' "$normalized_manifest_path" > "$opencode_fragment_path"
+
+# Разрешения OpenCode строятся из allowlist шаблона Claude: Bash(x:*) → shell "x *", Read(//p/**) и Read(~/p/**) → external_directory и read,
+# WebFetch(domain:d) → webfetch для самого домена (поддомены Claude тоже не разрешает). Фрагменты управляющих конструкций
+# (for, do, …) — специфичный для Claude способ обойти разбор составных команд, OpenCode разбирает циклы сам, их не переносим.
+# Непокрытое спрашивает, остальное решают правила клиента и плагин авторевью.
+jq --arg home "$render_home" '
+  def control_flow_words: ["for", "do", "done", "if", "then", "else", "elif", "fi", "while", "until", "case", "esac", "{", "(", "[[", "["];
+  def is_control_flow($body):
+    ($body | split(" ")[0]) as $word
+    | control_flow_words | index($word) != null;
+
+  def bash_resource($body):
+    if $body | endswith(":*") then
+      $body | sub(":[*]$"; " *")
+    else
+      $body
+    end;
+
+  # Путь из Read(//abs/**) или Read(~/rel/**): домашний каталог записывается как ~, /tmp на macOS дополняется /private/tmp.
+  def read_paths($body):
+    (if $body | startswith("//") then $body[1:] else $body end)
+    | sub("/[*][*]$"; "")
+    | if startswith($home) then "~" + ltrimstr($home) else . end
+    | if . == "/tmp" then ["/tmp", "/private/tmp"] else [.] end;
+
+  def path_rules($path):
+    [
+      {action: "external_directory", resource: ($path + "/*"), effect: "allow"},
+      {action: "read", resource: ($path + "/*"), effect: "allow"}
+    ];
+
+  def webfetch_rules($domain):
+    [
+      ("https://" + $domain),
+      ("https://" + $domain + "/*")
+    ]
+    | map({action: "webfetch", resource: ., effect: "allow"});
+
+  def dedupe:
+    reduce .[] as $rule (
+      [];
+      if any(.[]; .action == $rule.action and .resource == $rule.resource) then . else . + [$rule] end
+    );
+
+  (.permissions.allow // []) as $allow
+  | [
+      {action: "shell", resource: "*", effect: "ask"}
+    ]
+    + [
+      $allow[]
+      | select(type == "string" and startswith("Bash(") and endswith(")"))
+      | .[5:-1]
+      | select(is_control_flow(.) | not)
+      | {action: "shell", resource: bash_resource(.), effect: "allow"}
+    ]
+    + [
+      {action: "external_directory", resource: "*", effect: "ask"}
+    ]
+    + [
+      $allow[]
+      | select(type == "string" and (startswith("Read(//") or startswith("Read(~/")) and endswith("/**)"))
+      | .[5:-1]
+      | read_paths(.)[]
+      | path_rules(.)[]
+    ]
+    + [
+      {action: "webfetch", resource: "*", effect: "ask"}
+    ]
+    + [
+      $allow[]
+      | select(type == "string" and startswith("WebFetch(domain:") and endswith(")"))
+      | .[16:-1]
+      | webfetch_rules(.)[]
+    ]
+  | dedupe
+' "$claude_template_path" > "$opencode_permissions_path"
 
 if [[ -n ${ELIZA_API_HOST-} || ! -f "$opencode_config_path" ]]; then
   jq --arg eliza_api_host "${ELIZA_API_HOST-}" '
@@ -686,20 +764,21 @@ if [[ -n ${ELIZA_API_HOST-} || ! -f "$opencode_config_path" ]]; then
       );
 
     (if ($eliza_api_host | length) > 0 then replace_eliza_host else . end)
-    | .mcp = {}
+    | .mcp = {servers: {}}
   ' "$opencode_template_path" > "$opencode_base_path"
 else
-  jq '.mcp = {}' "$opencode_template_path" > "$opencode_base_path"
+  jq '.mcp = {servers: {}}' "$opencode_template_path" > "$opencode_base_path"
 
+  # Адреса Eliza в живом файле выигрывают: их может переписать приложение.
   jq -s '
     reduce (
-      (.[1].provider // {})
+      (.[1].providers // {})
       | to_entries[]
-      | select((.value.options // {}) | has("baseURL"))
+      | select((.value.settings // {}) | has("baseURL"))
     ) as $provider (
       .[0];
-      if (((.provider // {}) | has($provider.key)) and ((.provider[$provider.key].options // {}) | has("baseURL"))) then
-        .provider[$provider.key].options.baseURL = $provider.value.options.baseURL
+      if (((.providers // {}) | has($provider.key)) and ((.providers[$provider.key].settings // {}) | has("baseURL"))) then
+        .providers[$provider.key].settings.baseURL = $provider.value.settings.baseURL
       else
         .
       end
@@ -708,11 +787,12 @@ else
   mv "$opencode_base_path.tmp" "$opencode_base_path"
 fi
 
-jq --slurpfile mcp "$opencode_fragment_path" '
+jq --slurpfile mcp "$opencode_fragment_path" --slurpfile permissions "$opencode_permissions_path" '
   .mcp = $mcp[0]
+  | .permissions = $permissions[0]
 ' "$opencode_base_path" > "$opencode_config_path"
 
-rm -f "$opencode_fragment_path" "$opencode_base_path"
+rm -f "$opencode_fragment_path" "$opencode_permissions_path" "$opencode_base_path"
 
 claude_user_fragment_path=$(mktemp "${TMPDIR:-/tmp}/claude-user-mcp.XXXXXX")
 

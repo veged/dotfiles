@@ -1,8 +1,5 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugin": [
-    "oh-my-openagent"
-  ],
   "instructions": [
     "~/.agents/instructions/agents.md",
     "~/.agents/instructions/artifact-preservation.md",
@@ -18,24 +15,39 @@
     "~/.agents/instructions/sourcecraft-links.md",
     "~/.agents/instructions/worktrees.md"
   ],
-  "provider": {
+  "agents": {
+    "title": {
+      "system": "Ты называешь чат OpenCode по первому сообщению или по истории переписки. Ответь одной строкой: только заголовок, без кавычек, точки и пояснений.\n\nНазывая чат, сессию или задачу агента, свою или запускаемую, пиши один эмоджи по главной цели запроса и самый короткий поисковый ориентир, обычно 1–3 слова.\n\n🔍 исследование · 💻 написание кода · 🐞 отладка и поиск причины ошибки · 👀 ревью · 📝 работа с текстом · 💬 обсуждение или объяснение\n\n- Ориентир — предмет, по которому пользователь найдёт чат через месяц: имя объекта, ключ задачи в Трекере, номер PR. Внутренний хеш или код заменяй предметом или сопровождай им: «👀 K-13: отступы».\n- Опирайся на исходную просьбу и явные смены цели. В диагностике оставляй исходную проблему: «🐞 CPU».\n- Долгоживущий чат с ролью называй по роли строчными без эмоджи: «координатор», «очередь Codex».\n- Ответвление называй по его собственному вопросу.\n- Формулировку пользователя сохраняй, к ней допустимо добавить эмоджи.\n- Одинаковые заголовки допустимы, если каждый точен."
+    }
+  },
+  "permissions": [],
+  "plugins": [
+    {
+      "package": "./plugins/auto-review",
+      "options": {
+        "model": {
+          "providerID": "eliza-anthropic",
+          "id": "claude-haiku-4-5"
+        }
+      }
+    }
+  ],
+  "mcp": {
+    "servers": {}
+  },
+  "providers": {
     "eliza-anthropic": {
       "name": "Eliza Anthropic",
-      "npm": "@ai-sdk/anthropic",
-      "options": {
+      "package": "aisdk:@ai-sdk/anthropic",
+      "settings": {
         "baseURL": "https://ELIZA_API_HOST/raw/anthropic/v1",
         "apiKey": "{env:ELIZA_TOKEN}"
       },
       "models": {
         "claude-opus-4-6": {
           "name": "Claude Opus 4.6",
-          "reasoning": true,
-          "tool_call": true,
-          "limit": {
-            "output": 64000,
-            "context": 200000
-          },
-          "modalities": {
+          "capabilities": {
+            "tools": true,
             "input": [
               "text",
               "image",
@@ -44,17 +56,16 @@
             "output": [
               "text"
             ]
+          },
+          "limit": {
+            "output": 64000,
+            "context": 200000
           }
         },
         "claude-sonnet-4-6": {
           "name": "Claude Sonnet 4.6",
-          "reasoning": true,
-          "tool_call": true,
-          "limit": {
-            "output": 64000,
-            "context": 200000
-          },
-          "modalities": {
+          "capabilities": {
+            "tools": true,
             "input": [
               "text",
               "image",
@@ -63,17 +74,16 @@
             "output": [
               "text"
             ]
+          },
+          "limit": {
+            "output": 64000,
+            "context": 200000
           }
         },
         "claude-haiku-4-5": {
           "name": "Claude Haiku 4.5",
-          "reasoning": true,
-          "tool_call": true,
-          "limit": {
-            "output": 64000,
-            "context": 200000
-          },
-          "modalities": {
+          "capabilities": {
+            "tools": true,
             "input": [
               "text",
               "image",
@@ -82,54 +92,52 @@
             "output": [
               "text"
             ]
+          },
+          "limit": {
+            "output": 64000,
+            "context": 200000
           }
         }
       }
     },
     "glm-4-7": {
       "name": "Eliza GLM 4.7 (internal)",
-      "npm": "@ai-sdk/openai-compatible",
-      "options": {
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": {
         "baseURL": "https://ELIZA_API_HOST/raw/internal/glm-4-7/v1",
         "apiKey": "{env:ELIZA_TOKEN}"
       },
       "models": {
         "glm-4-7": {
           "name": "GLM 4.7 (internal)",
-          "reasoning": true,
-          "tool_call": true,
-          "limit": {
-            "output": 128000,
-            "context": 200000
-          },
-          "modalities": {
+          "capabilities": {
+            "tools": true,
             "input": [
               "text"
             ],
             "output": [
               "text"
             ]
+          },
+          "limit": {
+            "output": 128000,
+            "context": 200000
           }
         }
       }
     },
     "kimi-2-5": {
       "name": "Eliza Kimi 2.5 (internal BETA)",
-      "npm": "@ai-sdk/openai-compatible",
-      "options": {
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": {
         "baseURL": "https://ELIZA_API_HOST/raw/internal/kimi-k2-5/v1",
         "apiKey": "{env:ELIZA_TOKEN}"
       },
       "models": {
         "kimi-k2-5": {
           "name": "Kimi 2.5 (internal BETA)",
-          "reasoning": true,
-          "tool_call": true,
-          "limit": {
-            "output": 128000,
-            "context": 256000
-          },
-          "modalities": {
+          "capabilities": {
+            "tools": true,
             "input": [
               "text",
               "image",
@@ -138,54 +146,52 @@
             "output": [
               "text"
             ]
+          },
+          "limit": {
+            "output": 128000,
+            "context": 256000
           }
         }
       }
     },
     "minimax-2-1": {
       "name": "Eliza MiniMax M2.1 (internal BETA)",
-      "npm": "@ai-sdk/openai-compatible",
-      "options": {
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": {
         "baseURL": "https://ELIZA_API_HOST/raw/internal/mini-max-m2-1/v1",
         "apiKey": "{env:ELIZA_TOKEN}"
       },
       "models": {
         "minimax-2-1": {
           "name": "MiniMax M2.1 (internal BETA)",
-          "reasoning": true,
-          "tool_call": true,
-          "limit": {
-            "output": 128000,
-            "context": 200000
-          },
-          "modalities": {
+          "capabilities": {
+            "tools": true,
             "input": [
               "text"
             ],
             "output": [
               "text"
             ]
+          },
+          "limit": {
+            "output": 128000,
+            "context": 200000
           }
         }
       }
     },
     "eliza-openai": {
       "name": "Eliza OpenAI",
-      "npm": "@ai-sdk/openai",
-      "options": {
+      "package": "aisdk:@ai-sdk/openai",
+      "settings": {
         "baseURL": "https://ELIZA_API_HOST/openai/v1",
         "apiKey": "{env:ELIZA_TOKEN}"
       },
       "models": {
         "gpt-5.4": {
           "name": "GPT 5.4",
-          "reasoning": true,
-          "tool_call": true,
-          "limit": {
-            "output": 32768,
-            "context": 128000
-          },
-          "modalities": {
+          "capabilities": {
+            "tools": true,
             "input": [
               "text",
               "image"
@@ -193,17 +199,16 @@
             "output": [
               "text"
             ]
+          },
+          "limit": {
+            "output": 32768,
+            "context": 128000
           }
         },
         "gpt-5.3-codex": {
           "name": "GPT 5.3 Codex",
-          "reasoning": true,
-          "tool_call": true,
-          "limit": {
-            "output": 32768,
-            "context": 128000
-          },
-          "modalities": {
+          "capabilities": {
+            "tools": true,
             "input": [
               "text",
               "image"
@@ -211,17 +216,16 @@
             "output": [
               "text"
             ]
+          },
+          "limit": {
+            "output": 32768,
+            "context": 128000
           }
         },
         "gpt-5.2": {
           "name": "GPT 5.2",
-          "reasoning": true,
-          "tool_call": true,
-          "limit": {
-            "output": 32768,
-            "context": 128000
-          },
-          "modalities": {
+          "capabilities": {
+            "tools": true,
             "input": [
               "text",
               "image"
@@ -229,17 +233,16 @@
             "output": [
               "text"
             ]
+          },
+          "limit": {
+            "output": 32768,
+            "context": 128000
           }
         },
         "gpt-5.2-codex": {
           "name": "GPT 5.2 Codex",
-          "reasoning": true,
-          "tool_call": true,
-          "limit": {
-            "output": 32768,
-            "context": 128000
-          },
-          "modalities": {
+          "capabilities": {
+            "tools": true,
             "input": [
               "text",
               "image"
@@ -247,25 +250,28 @@
             "output": [
               "text"
             ]
+          },
+          "limit": {
+            "output": 32768,
+            "context": 128000
           }
         }
       }
     },
     "eliza-openrouter": {
       "name": "Eliza OpenRouter",
-      "npm": "@ai-sdk/openai-compatible",
-      "options": {
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": {
         "baseURL": "https://ELIZA_API_HOST/openrouter/v1/",
         "apiKey": "{env:ELIZA_TOKEN}"
       }
     },
     "openrouter": {
-      "npm": "@ai-sdk/openai-compatible",
       "name": "OpenRouter",
-      "options": {
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "settings": {
         "baseURL": "https://openrouter.ai/api/v1"
       }
     }
-  },
-  "mcp": {}
+  }
 }

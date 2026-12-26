@@ -7,8 +7,9 @@
 * `ai/instructions/*` — общие Markdown-инструкции
 * `ai/skills/*` + `ai/skills/skills.json` — локальные skill-пакеты и внешние зависимости, см. [`skills/README.md`](skills/README.md)
 * `ai/plugins/plugins.json` — реестр составных AI-пакетов, см. [`plugins/README.md`](plugins/README.md)
-* `ai/mcp.json` — реестр MCP-серверов в формате `server-name → { enabled, transport, command/url, install, clients }` для Codex, Cursor, Claude и OpenCode
-* `claude/.settings.template.json`, `codex/.config.template.toml`, `config/opencode/.opencode.template.jsonc` — шаблоны non-MCP настроек клиентов
+* `ai/mcp.json` — реестр MCP-серверов в формате `server-name → { enabled, transport, command/url, install, clients }` для Codex, Cursor, Claude и OpenCode. В `clients` Codex и Claude принимают `enabled` (перекрывает общий флаг), Codex — `tool_approvals`, Claude — `allow_tools`, Cursor — `type`, `timeout`, `disabledTools`, `alwaysAllow`, OpenCode — `enabled`, `type`, `timeout`
+* `claude/.settings.template.json`, `codex/.config.template.toml`, `config/opencode/.opencode.template.jsonc` — шаблоны non-MCP настроек клиентов. Шаблон OpenCode написан в native V2-форме (`providers`, `mcp.servers`, `plugins`), его `instructions`, `agents.title.system`, `permissions` и `mcp` генерируются
+* `config/opencode/plugins/auto-review/` — локальный плагин OpenCode: разбирает вопросы разрешений (`ask`) дешёвой моделью и разрешает, блокирует или оставляет пользователю
 
 Удалённый Git-источник фиксируется полным commit SHA прямо в locator:
 `owner/repo#<sha>` или `owner/repo#<sha>:path/to/subdirectory`. Часть после
@@ -20,7 +21,7 @@
 
 `ai/instructions/*.md` — source of truth для общих AI-инструкций.
 Instruction id — это filename без `.md`; projected files используют то же filename под `~/.agents/instructions/`.
-Проекции Claude, Codex, Cursor и OpenCode генерируются из одного набора Markdown-файлов в детерминированном порядке имён. Cursor получает локальное глобальное правило `~/.cursor/rules/dotfiles.mdc` с `alwaysApply: true` и полным общим текстом. Ссылка на файл внутри правила не подставляет его содержимое в контекст автоматически, поэтому обязательные инструкции включены в генерируемое тело ([документация Cursor](https://cursor.com/help/customization/rules)).
+Проекции Claude, Codex, Cursor и OpenCode генерируются из одного набора Markdown-файлов в детерминированном порядке имён. Правило `chat-titles.md` дополнительно попадает в системный промпт скрытого агента `title` OpenCode (`agents.title.system`): заголовки сессий OpenCode строит этот агент, а не основная сессия. Cursor получает локальное глобальное правило `~/.cursor/rules/dotfiles.mdc` с `alwaysApply: true` и полным общим текстом. Ссылка на файл внутри правила не подставляет его содержимое в контекст автоматически, поэтому обязательные инструкции включены в генерируемое тело ([документация Cursor](https://cursor.com/help/customization/rules)).
 
 Если нужен явный текстовый триггер внутри instruction-слоя, выноси его в отдельный файл `ai/instructions/*-activation.md`, а не в доменный документ. Это уменьшает prompt-шум, даёт отдельный instruction id и упрощает независимые правки правил и активации.
 
@@ -41,6 +42,7 @@ Instruction id — это filename без `.md`; projected files использ�
 * live MCP-конфиги (`~/.claude/settings.json`, `~/.codex/config.toml`, `~/.cursor/mcp.json`, `~/.config/opencode/opencode.jsonc`) — generated outputs. Персональные значения приходят из env или системного хранилища через `./scripts/personal`; `ELIZA_TOKEN` обновляется из OAuth client credentials в shell-профиле
 * `~/.claude.json` — рабочее состояние Claude Code, в репозитории не канонизируется
 * `~/.codex/config.toml` частично принадлежит приложению Codex: корневые ключи и таблицы, которых нет в шаблоне, реестре MCP и локальных плагинах (`node_repl`, связки `@openai-*`, доверие проектов, `desktop`), `install-mcp` переносит при синхронизации как есть, а `--check` сравнивает этот файл без учёта порядка и комментариев. Таблицу, убранную из шаблона, нужно удалить из живого файла вручную
+* `~/.config/opencode/opencode.jsonc` — конфигурация OpenCode V2. Установщик переносит разрешения из `permissions.allow` шаблона Claude. Правило `Bash(x:*)` разрешает `shell "x *"`, `Read(//p/**)` — `external_directory` и `read` для `/p/*`, а `WebFetch(domain:d)` — `webfetch` для `https://d` и `https://d/*` без поддоменов. Остальные запросы `shell`, `external_directory` и `webfetch` получают статус `ask` и передаются плагину автоматической проверки. Правки внутри проекта разрешены
 
 ## Скрипты
 

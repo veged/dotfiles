@@ -103,15 +103,40 @@ instruction_projection_render_cursor() {
   instruction_projection_render_agents "$root"
 }
 
+instruction_projection_title_source() {
+  print -r -- "${1:A}/ai/instructions/chat-titles.md"
+}
+
+instruction_projection_title_preamble='Ты называешь чат OpenCode по первому сообщению или по истории переписки. Ответь одной строкой: только заголовок, без кавычек, точки и пояснений.'
+
+# Системный промпт скрытого агента title в OpenCode: вступление и текст правила заголовков без заголовка H1.
+instruction_projection_render_title_system() {
+  local root=${1:A} source_path
+
+  source_path=$(instruction_projection_title_source "$root")
+  [[ -f "$source_path" ]] || return 1
+
+  print -r -- "$instruction_projection_title_preamble"
+  print
+  awk 'NR == 1 && /^# / { skip = 1; next } skip && /^$/ { next } { skip = 0; print }' "$source_path"
+}
+
 instruction_projection_render_opencode() {
   local root=${1:A}
-  local opencode_path instructions_json
+  local opencode_path instructions_json title_system
 
   opencode_path=$(instruction_projection_opencode_path "$root")
   [[ -f "$opencode_path" ]] || die "instruction-projection: missing OpenCode template: $opencode_path"
 
   instructions_json=$(instruction_projection_projected_paths_json "$root")
-  jq --argjson instructions "$instructions_json" '.instructions = $instructions' "$opencode_path"
+  if title_system=$(instruction_projection_render_title_system "$root"); then
+    jq --argjson instructions "$instructions_json" --arg title_system "$title_system" '
+      .instructions = $instructions
+      | .agents = ((.agents // {}) | .title = ((.title // {}) + {system: $title_system}))
+    ' "$opencode_path"
+  else
+    jq --argjson instructions "$instructions_json" '.instructions = $instructions' "$opencode_path"
+  fi
 }
 
 instruction_projection_write_if_changed() {
