@@ -6,7 +6,14 @@
 	undo-commit = reset --soft HEAD^
 	hi = log --pretty=format:\"%h %ad | %s%d [%an]\" --graph --date=short
 	# git reauthor $START..$END
-	reauthor = !sh -c 'eval `git log --reverse --topo-order --pretty=format:\"git cherry-pick %H &&  git commit --amend -C %H --author=\\\"%aN <%aE>\\\" && \" $0 ` "echo success" '
+	reauthor = "!f() { \
+		test \"$#\" = 1 || return 2; \
+		commits=$(git rev-list --reverse --topo-order --end-of-options \"$1\" --) || return; \
+		for commit in $commits; do \
+			author=$(git show -s --no-notes --no-show-signature --format='%aN <%aE>' \"$commit\") || return; \
+			git cherry-pick \"$commit\" && git commit --amend -C \"$commit\" --author=\"$author\" || return; \
+		done; \
+	}; f"
 	dt = difftool
 	undo = reset --soft HEAD~1
 [color]
@@ -24,11 +31,9 @@
 	noprefix = true
 	tool = nvimdiff
 [difftool "nvimdiff"]
-	cmd = nvim -d $BASE $LOCAL
+	cmd = nvim -d -- \"$LOCAL\" \"$REMOTE\"
 [merge]
 	tool = nvimdiff
-[mergetool "nvimdiff"]
-	cmd = nvim -d $BASE $LOCAL
 [push]
 	default = current
 
@@ -36,7 +41,7 @@
 	pushInsteadOf = "gh:"
 	pushInsteadOf = "git://github.com/"
 
-[url "git://github.com/"]
+[url "https://github.com/"]
 	insteadOf = "gh:"
 
 [url "git@github.yandex-team.ru:"]
