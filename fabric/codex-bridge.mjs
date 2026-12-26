@@ -9,8 +9,8 @@
 //   FABRIC_CODEX_BRIDGE_PORT   порт (по умолчанию 8123)
 //   FABRIC_CODEX_BRIDGE_HOST   адрес (по умолчанию 127.0.0.1)
 //   CODEX_BIN                  путь к codex (по умолчанию "codex" из PATH)
-//   CODEX_MODEL                модель по умолчанию (по умолчанию gpt-5.4)
-//   CODEX_REASONING_EFFORT     minimal|low|medium|high|xhigh (по умолчанию low)
+//   CODEX_MODEL                модель по умолчанию
+//   CODEX_REASONING_EFFORT     уровень усилий
 //   CODEX_TIMEOUT_MS           таймаут одного вызова (по умолчанию 300000)
 
 import http from 'node:http'
@@ -25,7 +25,7 @@ const CODEX = process.env.CODEX_BIN || 'codex'
 const DEFAULT_MODEL = process.env.CODEX_MODEL || 'gpt-5.5'
 const REASONING = process.env.CODEX_REASONING_EFFORT || 'high'
 const TIMEOUT_MS = Number(process.env.CODEX_TIMEOUT_MS || 300000)
-const ADVERTISED = ['gpt-5.5', 'gpt-5.4', 'gpt-5.4-codex', 'gpt-5-codex', 'gpt-5']
+const ADVERTISED = [...new Set([DEFAULT_MODEL, 'gpt-5.5', 'gpt-5.4', 'gpt-5.4-codex', 'gpt-5-codex', 'gpt-5'])]
 
 const textOf = (content) =>
   typeof content === 'string'
@@ -42,7 +42,7 @@ const flatten = (messages = []) => {
   return [...sys, ...rest].filter(Boolean).join('\n\n')
 }
 
-const runCodex = (prompt, model) =>
+const runCodex = (prompt, model, signal) =>
   new Promise((resolve, reject) => {
     const dir = mkdtempSync(join(tmpdir(), 'fabric-codex-'))
     const out = join(dir, 'last.txt')
@@ -58,34 +58,45 @@ const runCodex = (prompt, model) =>
       '-o', out,
       '-',
     ]
-    const child = spawn(CODEX, args, { stdio: ['pipe', 'ignore', 'pipe'] })
-    let stderr = ''
-    const timer = setTimeout(() => child.kill('SIGKILL'), TIMEOUT_MS)
-
-    child.stderr.on('data', (d) => (stderr += d))
-    child.on('error', (e) => {
-      clearTimeout(timer)
-      rmSync(dir, { recursive: true, force: true })
-      reject(e)
-    })
+    // У CLI может быть дочерний процесс. На macOS останавливаем всю созданную группу.
+    const detached = process.platform !== 'win32'
+    const child = spawn(CODEX, args, { detached, stdio: ['pipe', 'ignore', 'ignore'] })
+    const stop = () => {
+      if (!child.pid || child.exitCode !== null || child.signalCode !== null) return
+      if (detached) {
+        try { process.kill(-child.pid, 'SIGKILL') } catch { child.kill('SIGKILL') }
+      } else child.kill('SIGKILL')
+    }
+    let timedOut = false
+    const timer = setTimeout(() => { timedOut = true; stop() }, TIMEOUT_MS)
+    signal.addEventListener('abort', stop, { once: true })
+    let failure
+    child.on('error', (e) => { failure = new Error(`Не удалось запустить Codex CLI (${e.code}).`) })
+    // Если процесс завершился до чтения запроса, EPIPE не должен остановить мост.
+    child.stdin.on('error', (e) => { failure ??= new Error(`Ошибка передачи запроса (${e.code}).`) })
     child.on('close', (code) => {
       clearTimeout(timer)
+      signal.removeEventListener('abort', stop)
       let answer = ''
       try {
         answer = readFileSync(out, 'utf8').trim()
       } catch {}
-      rmSync(dir, { recursive: true, force: true })
-      if (code === 0 && answer) resolve(answer)
-      else reject(new Error(`codex exec exit ${code}: ${stderr.slice(-2000) || 'нет ответа'}`))
+      try { rmSync(dir, { recursive: true, force: true }) } catch {
+        console.error('Не удалось удалить рабочий каталог моста', dir)
+      }
+      if (timedOut) reject(new Error('Превышено время ожидания Codex CLI.'))
+      else if (failure) reject(failure)
+      else if (code === 0 && answer) resolve(answer)
+      else reject(new Error(`Ответ Codex CLI не получен (${child.signalCode || code}).`))
     })
 
-    child.stdin.write(prompt)
-    child.stdin.end()
+    child.stdin.end(prompt)
   })
 
 const readBody = (req) =>
   new Promise((resolve, reject) => {
     let raw = ''
+    req.setEncoding('utf8')
     req.on('data', (c) => (raw += c))
     req.on('end', () => resolve(raw))
     req.on('error', reject)
@@ -130,14 +141,26 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && path.endsWith('/chat/completions')) {
+    const controller = new AbortController()
+    res.once('close', () => controller.abort())
     try {
       const body = JSON.parse((await readBody(req)) || '{}')
+      if (res.destroyed) return
+      if (!Array.isArray(body?.messages) || body.messages.some(m => typeof m?.role !== 'string')) {
+        return json(res, 400, { error: { message: 'Нужен массив сообщений с ролями.' } })
+      }
       const model = body.model || DEFAULT_MODEL
+      if (typeof model !== 'string' || !model.trim() || model.startsWith('-') || /[\0\r\n]/.test(model)) {
+        return json(res, 400, { error: { message: 'Неверное имя модели.' } })
+      }
       const prompt = flatten(body.messages)
-      if (!prompt) return json(res, 400, { error: { message: 'пустой prompt' } })
-      const text = await runCodex(prompt, model)
+      if (!prompt) return json(res, 400, { error: { message: 'Пустой запрос.' } })
+      const text = await runCodex(prompt, model, controller.signal)
+      if (res.destroyed) return
       return body.stream ? streamChunks(res, model, text) : json(res, 200, completion(model, text))
     } catch (e) {
+      if (res.destroyed) return
+      if (e instanceof SyntaxError) return json(res, 400, { error: { message: 'Некорректный JSON.' } })
       return json(res, 500, { error: { message: String(e.message || e), type: 'codex_bridge_error' } })
     }
   }

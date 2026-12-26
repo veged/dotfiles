@@ -1,83 +1,51 @@
-# Fabric → Codex CLI
+# Fabric через Codex CLI
 
-Fabric ходит в модель не через OpenAI API, а через локальный мост, который вызывает
-`codex exec`. Ответы идут на **ChatGPT-подписке** (auth берётся из залогиненного
-Codex CLI), отдельный API-ключ и биллинг не нужны.
-
-## Как это устроено
-
-```
-fabric ──HTTP /v1/chat/completions──▶ codex-bridge.mjs ──spawn──▶ codex exec ──▶ ChatGPT
-```
-
-- **`codex-bridge.mjs`** — локальный OpenAI-совместимый сервер (`127.0.0.1:8123`, без
-  зависимостей). На каждый запрос запускает `codex exec --ephemeral --ignore-user-config
-  -s read-only` и отдаёт финальное сообщение модели.
-- **`.env`** (в `~/.config/fabric/`, вне git) — Fabric настроен на встроенный вендор
-  `OpenAI` с base URL, указывающим на мост. Создаётся `scripts/install-fabric`.
-- **`~/.local/bin/fabric`** — обёртка над `fabric-ai`, всегда добавляет
-  `--disable-responses-api` (уводит вендор на Chat Completions, который реализует мост).
-- **launchd** `com.fabric.codex-bridge` — держит мост запущенным и поднимает его при входе
-  в систему. Plist генерируется `scripts/install-fabric` под конкретную машину (путь к
-  node, `$HOME`), поэтому в git не хранится.
+Fabric передаёт запрос локальному мосту `codex-bridge.mjs` через `/v1/chat/completions`. Мост запускает `codex exec --ephemeral --ignore-user-config -s read-only` в отдельном каталоге и возвращает итоговый ответ. При входе в Codex через ChatGPT используется подписка этого аккаунта.
 
 ## Установка
 
-Часть dotbot-конфига: `./install` линкует `codex-bridge.mjs`/`README.md` в
-`~/.config/fabric/`, обёртку — в `~/.local/bin/fabric`, ставит `fabric-ai` из Brewfile и
-прогоняет `scripts/install-fabric` (генерит `.env` и launchd-агент, тянет паттерны).
+Установи Codex CLI и выполни `codex login`. Команда `./install` ставит `fabric-ai` из `Brewfile`, создаёт ссылки в `~/.config/fabric/` и `~/.local/bin/`, затем запускает `./scripts/install-fabric`.
 
-Требуется установленный и залогиненный **Codex CLI** (`codex login`) — это внешний
-prerequisite, не покрывается Brewfile.
+Обёртка `fabric` добавляет `--disable-responses-api`. В `~/.config/fabric/.env` должны быть выбраны `DEFAULT_VENDOR=OpenAI` и `OPENAI_API_BASE_URL=http://127.0.0.1:8123/v1`. Для локального моста достаточно заглушки `OPENAI_API_KEY=codex-bridge`. Существующий `.env` сохраняется, проверь адрес вручную, если раньше использовал другой сервер.
 
-Повторно настроить мост вручную: `./scripts/install-fabric`.
+Установщик загружает отсутствующие шаблоны Fabric, проверяет настройки `launchd` и запускает службу `com.fabric.codex-bridge`. Повторный запуск оставляет работающую службу на месте, если пути и код моста не изменились.
 
-## Использование
+## Работа с шаблонами
 
 ```sh
 pbpaste | fabric -p summarize
-fabric -p extract_ideas -y "https://youtu.be/..." -g ru
+fabric -p extract_ideas -y "{URL видео}" -g ru
 echo "текст" | fabric -p analyze_claims
 ```
 
-Команда `fabric` (обёртка) эквивалентна `fabric-ai`, но с правильным транспортом.
-Список паттернов: `fabric -l`. Обновить паттерны: `fabric -U`.
+Список шаблонов показывает `fabric -l`, обновляет их `fabric -U`. Имя шаблона передавай через `-p`.
 
-> Всегда вызывай с `-p <pattern>`: без паттерна Fabric трактует имя бинаря как имя
-> паттерна (поведение самого Fabric).
+## Настройки
 
-## Модель и ризонинг
+Модель из запроса имеет приоритет. Для одного запуска используй `fabric -m {модель} -p {шаблон}`, для постоянной настройки измени `DEFAULT_MODEL` в `.env`. Если модель не указана, мост берёт `CODEX_MODEL`.
 
-Заданы в сгенерированном LaunchAgent (env), дефолты дублируются в `codex-bridge.mjs`:
+| Переменная моста           | По умолчанию | Назначение                                   |
+| -------------------------- | ------------ | -------------------------------------------- |
+| `CODEX_MODEL`              | `gpt-5.5`    | Запасная модель                              |
+| `CODEX_REASONING_EFFORT`   | `high`       | Уровень усилий                               |
+| `CODEX_TIMEOUT_MS`         | `300000`     | Предел времени одного вызова в миллисекундах |
+| `FABRIC_CODEX_BRIDGE_HOST` | `127.0.0.1`  | Локальный адрес                              |
+| `FABRIC_CODEX_BRIDGE_PORT` | `8123`       | Порт сервиса                                 |
 
-| Переменная | Значение | Назначение |
-|---|---|---|
-| `CODEX_MODEL` | `gpt-5.5` | модель по умолчанию |
-| `CODEX_REASONING_EFFORT` | `high` | `minimal\|low\|medium\|high\|xhigh` |
-| `FABRIC_CODEX_BRIDGE_PORT` | `8123` | порт моста |
+Для службы задавай переменные в `EnvironmentVariables` в `scripts/install-fabric` и повтори установку. При смене порта обнови также `OPENAI_API_BASE_URL`. Мост не проверяет подлинность клиентов, оставь доступ локальным.
 
-`DEFAULT_MODEL` в `.env` Fabric шлёт в запросе, мост пробрасывает в `codex -m`. Сменить
-модель: поправь `scripts/install-fabric` (env плиста) + `.env` и перезапусти `install-fabric`.
-Разово: `fabric -m gpt-5.4 ...`.
-
-## Управление мостом
+## Проверка и управление
 
 ```sh
-./scripts/install-fabric                 # перегенерировать plist + перезагрузить агент
-
-# ручное управление
-launchctl kickstart -k gui/$(id -u)/com.fabric.codex-bridge   # рестарт
-launchctl bootout     gui/$(id -u)/com.fabric.codex-bridge    # выгрузить
-
-curl -s 127.0.0.1:8123/health
-tail -f ~/.config/fabric/codex-bridge.log
+./scripts/install-fabric
+xh --timeout 5 http://127.0.0.1:8123/health
+launchctl print gui/$(id -u)/com.fabric.codex-bridge
+launchctl kickstart -k gui/$(id -u)/com.fabric.codex-bridge
+launchctl bootout gui/$(id -u)/com.fabric.codex-bridge
 ```
+
+Первая команда синхронизирует установку. `/health` проверяет сам мост без запроса к модели. Команды `launchctl` показывают состояние, перезапускают и выгружают службу соответственно. Журнал находится в `~/.config/fabric/codex-bridge.log`.
 
 ## Ограничения
 
-- **Codex заточен под кодинг.** Его системный промпт агентский; для большинства
-  текстовых паттернов это не мешает, но иногда формулировки могут «уходить в кодинг».
-- **Накладные расходы.** Каждый вызов = отдельный процесс `codex` + ~10–15k токенов на его
-  системный промпт. Медленнее и «дороже» по лимитам подписки, чем прямой API.
-- **Сессии Fabric** (`--session`) деградируют: multi-turn склеивается в один промпт.
-- **Лимиты ChatGPT-плана** общие с интерактивным Codex.
+Каждый вызов запускает отдельный процесс Codex со своим системным контекстом. Фактический расход зависит от версии клиента и запроса. Для `--session` мост объединяет историю в один текст. Потоковый ответ начинается после завершения Codex. При разрыве соединения или превышении времени ожидания мост останавливает запрос.
