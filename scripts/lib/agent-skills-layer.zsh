@@ -1,3 +1,4 @@
+zmodload zsh/stat
 typeset -g AGENT_SKILLS_CANONICAL_DIR
 typeset -g AGENT_SKILLS_CLAUDE_DIR
 typeset -g AGENT_SKILLS_CODEX_DIR
@@ -55,15 +56,16 @@ agent_skills_migrate_shared_bundle_to_canonical() {
 
 agent_skills_prune_projected_symlinks() {
   local exposed_dir=$1
-  local entry_name entry_path target
+  local entry_name entry_path
+  local -a target
 
   for entry_path in "$exposed_dir"/*(N); do
     [[ -L "$entry_path" ]] || continue
 
     entry_name=${entry_path:t}
-    target=$(readlink "$entry_path")
-
-    if [[ "$target" == "$AGENT_SKILLS_CANONICAL_DIR/"* && ! -e "$AGENT_SKILLS_CANONICAL_DIR/$entry_name" && ! -L "$AGENT_SKILLS_CANONICAL_DIR/$entry_name" ]]; then
+    [[ ! -e "$AGENT_SKILLS_CANONICAL_DIR/$entry_name" && ! -L "$AGENT_SKILLS_CANONICAL_DIR/$entry_name" ]] || continue
+    zstat -L -A target +link "$entry_path"
+    if [[ "$target[1]" == "$AGENT_SKILLS_CANONICAL_DIR/$entry_name" ]]; then
       rm -f "$entry_path"
     fi
   done
@@ -72,31 +74,28 @@ agent_skills_prune_projected_symlinks() {
 agent_skills_ensure_projected_symlink() {
   local exposed_dir=$1
   local canonical_path=$2
-  local exposed_path="$exposed_dir/${canonical_path:t}"
-  local target
+  local exposed_path="$exposed_dir/${canonical_path:t}" backup=""
+  local -a target
 
   if [[ -L "$exposed_path" ]]; then
-    target=$(readlink "$exposed_path")
-    if [[ "$target" == "$canonical_path" ]]; then
-      return 0
-    fi
-
-    if [[ "$target" == "$AGENT_SKILLS_CANONICAL_DIR/"* ]]; then
-      rm -f "$exposed_path"
-    else
-      agent_skills_log "skipping projection for ${canonical_path:t}: existing symlink at $exposed_path"
-      return 0
-    fi
+    zstat -L -A target +link "$exposed_path"
+    [[ "$target[1]" == "$canonical_path" ]] || agent_skills_log "сохранена другая ссылка $exposed_path"
+    return 0
   elif [[ -e "$exposed_path" ]]; then
     if [[ -d "$exposed_path" && -d "$canonical_path" ]] && diff -qr "$exposed_path" "$canonical_path" >/dev/null 2>&1; then
-      rm -rf "$exposed_path"
+      backup=$(mktemp -d "${exposed_dir:h}/.dotfiles-skills.XXXXXX")
+      mv "$exposed_path" "$backup/"
+      agent_skills_log "сохранена прежняя копия $backup/${exposed_path:t}"
     else
       agent_skills_log "skipping projection for ${canonical_path:t}: existing entry at $exposed_path"
       return 0
     fi
   fi
 
-  ln -s "$canonical_path" "$exposed_path"
+  if ! ln -s "$canonical_path" "$exposed_path"; then
+    [[ -z ${backup:-} ]] || mv "$backup/${exposed_path:t}" "$exposed_path"
+    return 1
+  fi
 }
 
 # Старые установщики ссылались прямо на локальный источник, иногда под именем
@@ -149,7 +148,14 @@ agent_skills_append_preserved_bundles() {
 }
 
 agent_skills_reconcile_layer() {
-  local name projection_dir skill_path
+  local name projection_dir skill_path directory
+
+  for directory in "$AGENT_SKILLS_CANONICAL_DIR" "${AGENT_SKILLS_PROJECTION_DIRS[@]}"; do
+    if [[ -L "$directory" || -L "${directory:h}" ]]; then
+      agent_skills_log "запись через ссылку запрещена: $directory"
+      return 1
+    fi
+  done
 
   mkdir -p "$AGENT_SKILLS_CANONICAL_DIR" "${AGENT_SKILLS_PROJECTION_DIRS[@]}"
 

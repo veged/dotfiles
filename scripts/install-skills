@@ -60,171 +60,162 @@ else
   require_commands jq npx fd diff git ugrep python3 yq
 fi
 
-mkdir -p "$AGENT_SKILLS_CANONICAL_DIR"
+entries=$(acquisition_skill_specs "$registry_path" fields)
+canonical=$AGENT_SKILLS_CANONICAL_DIR
+sources_file="$canonical/.dotfiles-sources"
+check_install_paths "$sources_file" "${AGENT_SKILLS_PROJECTION_DIRS[@]}"
 
 tmpdir=$(make_tmpdir dotfiles-skills)
 trap 'rm -rf "$tmpdir"' EXIT
+ACQUISITION_CACHE_DIR="$tmpdir/checkouts"
+staged="$tmpdir/home/.agents/skills"
+mkdir -p "$staged"
 
-typeset -A local_skill_dirs external_skill_sources
-typeset -Ua managed_names
-managed_names=()
+typeset -A local_skill_dirs external_skill_sources previous_names
+typeset -Ua managed_names=()
 source_index=0
 
-sync_local_skill_dir() {
-  local target_dir=$1
-  local source_dir=$2
-
-  if [[ -L "$source_dir" ]]; then
-    rm -rf "$target_dir"
-    ln -s "${source_dir:A}" "$target_dir"
-    return
-  fi
-
-  replace_dir "$target_dir" "$source_dir"
-}
-
 register_external_skill() {
-  local name=$1
-  local source=$2
-
-  [[ -n "$name" ]] || die "install-skills: пустое имя внешнего навыка из источника: $source"
-
+  local name=$1 source=$2
+  require_package_name "$name"
   if [[ -n ${local_skill_dirs[$name]-} ]]; then
-    die "install-skills: конфликт имени: внешний навык '$name' из $source совпадает с локальным навыком ${local_skill_dirs[$name]}"
+    die "install-skills: конфликт имени: внешний навык '$name' из $source совпадает с локальным навыком ${local_skill_dirs[$name]}"
   fi
-
   if [[ -n ${external_skill_sources[$name]-} ]]; then
-    die "install-skills: конфликт имени: внешний навык '$name' из $source совпадает с ${external_skill_sources[$name]}"
+    die "install-skills: конфликт имени: внешний навык '$name' из $source совпадает с ${external_skill_sources[$name]}"
   fi
-
   external_skill_sources[$name]=$source
+  managed_names+=("$name")
 }
 
 for skill_dir in "$skills_root"/*(N-/); do
   [[ -f "$skill_dir/SKILL.md" ]] || continue
-
   name=${skill_dir:t}
+  require_package_name "$name"
   local_skill_dirs[$name]=$skill_dir
-  sync_local_skill_dir "$AGENT_SKILLS_CANONICAL_DIR/$name" "$skill_dir"
   managed_names+=("$name")
+  if [[ -L "$canonical/$name" ]]; then
+    print "install-skills: локальное переопределение: $name"
+  elif [[ -L "$skill_dir" ]]; then
+    ln -s "${skill_dir:A}" "$staged/$name"
+  else
+    cp -R "$skill_dir" "$staged/$name"
+  fi
 done
 
-if (( local_only )); then
-  agent_skills_reconcile_layer
-  "$repo_root/scripts/sync-skill-discovery"
-  print "install-skills: синхронизировано локальных навыков: ${#managed_names[@]}"
-  exit 0
-fi
-
-if [[ -f "$registry_path" ]]; then
-  skill_entries=("${(@f)$(acquisition_skill_specs "$registry_path")}")
-
-  for entry in "${skill_entries[@]}"; do
-    source=$(jq -r '.source' <<<"$entry")
-    install_all=$(jq -r 'if .install_all then 1 else 0 end' <<<"$entry")
-    selected_skills=("${(@f)$(acquisition_spec_skills "$entry")}")
-    excluded_skills=("${(@f)$(acquisition_spec_excluded_skills "$entry")}")
-    if (( ${#selected_skills[@]} == 1 )) && [[ -z ${selected_skills[1]} ]]; then
-      selected_skills=()
+# Источники с явным SHA можно повторно использовать и для "*", и для
+# исключений. Подмену отмечаем отдельно, чтобы снятие ссылки вернуло пакет.
+reuse_pinned_source() {
+  local spec=$1 source=$2 record name
+  local -a records
+  (( ! force )) && [[ "$source" == *'#'* && -n ${previous_names[$spec]-} ]] || return 1
+  records=(${=previous_names[$spec]})
+  for record in "${records[@]}"; do
+    name=${record#!}
+    valid_package_name "$name" || return 1
+    if [[ "$record" == !* ]]; then
+      [[ -L "$canonical/$name" ]] || return 1
+    else
+      [[ -f "$canonical/$name/SKILL.md" && ! -L "$canonical/$name/SKILL.md" ]] || return 1
     fi
-    if (( ${#excluded_skills[@]} == 1 )) && [[ -z ${excluded_skills[1]} ]]; then
-      excluded_skills=()
-    fi
+  done
+  for record in "${records[@]}"; do
+    register_external_skill "${record#!}" "$source"
+  done
+  print -r -- "$spec"$'\t'"${records[*]}" >> "$tmpdir/sources"
+  print "install-skills: уже установлено: $source"
+}
+
+stage_external_skills() {
+  local entry spec source name skill_path stage_dir paths
+  local -a fields selected excluded requested records names
+  : > "$tmpdir/sources"
+  if [[ -f "$sources_file" && -f "$canonical/.dotfiles-installed.json" ]]; then
+    local saved
+    while IFS=$'\t' read -r spec saved; do
+      [[ -n "$spec" ]] && previous_names[$spec]=$saved
+    done < "$sources_file"
+  fi
+  for entry in ${(f)entries}; do
+    fields=("${(@ps:\t:)entry}")
+    source=$fields[2]
+    selected=(${=fields[5]})
+    excluded=(${=fields[6]})
+    spec=$fields[7]
+    reuse_pinned_source "$spec" "$source" && continue
     stage_dir="$tmpdir/source-$source_index"
     ((source_index += 1))
-
-    requested_names=("${selected_skills[@]}")
-    (( install_all || ${#requested_names[@]} )) || die "install-skills: пустой список навыков для источника: $source"
-
-    if (( install_all )); then
+    requested=()
+    for name in "${selected[@]}"; do
+      [[ -L "$canonical/$name" ]] || requested+=("$name")
+    done
+    names=("${selected[@]}")
+    if [[ "$fields[4]" == true ]] || (( ${#requested} )); then
       print "install-skills: загрузка: $source"
-      acquisition_stage_skills "$stage_dir" "$source" "${selected_skills[@]}"
-
-      staged_paths=("${(@f)$(acquisition_staged_skill_paths "$stage_dir")}")
-      if (( ${#staged_paths[@]} == 1 )) && [[ -z ${staged_paths[1]} ]]; then
-        staged_paths=()
+      acquisition_stage_skills "$stage_dir" "$source" "${requested[@]}"
+      paths=$(acquisition_staged_skill_paths "$stage_dir")
+      [[ -n "$paths" ]] || die "install-skills: источник не подготовил навыки: $source"
+      if [[ "$fields[4]" == true ]]; then
+        for skill_path in ${(f)paths}; do
+          name=${skill_path:t}
+          (( ${excluded[(Ie)$name]} )) || names+=("$name")
+        done
       fi
-      (( ${#staged_paths[@]} )) || die "install-skills: источник не подготовил навыки: $source"
-
-      typeset -A excluded_skill_names
-      excluded_skill_names=()
-      for name in "${excluded_skills[@]}"; do
-        excluded_skill_names[$name]=1
-      done
-
-      for skill_path in "${staged_paths[@]}"; do
-        name=${skill_path:t}
-        [[ -n ${excluded_skill_names[$name]-} ]] && continue
-        register_external_skill "$name" "$source"
-        if [[ -L "$AGENT_SKILLS_CANONICAL_DIR/$name" ]]; then
-          print "install-skills: локальное переопределение: $name"
-          managed_names+=("$name")
-          continue
-        fi
-        replace_dir "$AGENT_SKILLS_CANONICAL_DIR/$name" "$skill_path"
-        managed_names+=("$name")
-      done
-      continue
     fi
-
-    for name in "${requested_names[@]}"; do
+    records=()
+    for name in "${names[@]}"; do
       register_external_skill "$name" "$source"
-    done
-
-    # Ручная символическая ссылка в каноническом каталоге считается локальным
-    # переопределением и сохраняется без изменений.
-    typeset -a override_names install_names
-    override_names=()
-    install_names=()
-    for name in "${requested_names[@]}"; do
-      if [[ -L "$AGENT_SKILLS_CANONICAL_DIR/$name" ]]; then
-        override_names+=("$name")
+      if [[ -L "$canonical/$name" ]]; then
+        print "install-skills: локальное переопределение: $name"
+        records+=("!$name")
       else
-        install_names+=("$name")
+        skill_path="$stage_dir/.agents/skills/$name"
+        [[ -f "$skill_path/SKILL.md" ]] || die "install-skills: не найден навык: $source#$name"
+        mv "$skill_path" "$staged/$name"
+        records+=("$name")
       fi
     done
-
-    if (( ${#override_names[@]} )); then
-      print "install-skills: локальное переопределение: ${override_names[*]}"
-      managed_names+=("${override_names[@]}")
+    if [[ "$source" == *'#'* ]]; then
+      print -r -- "$spec"$'\t'"${records[*]}" >> "$tmpdir/sources"
     fi
-
-    (( ${#install_names[@]} )) || continue
-
-    needs_install=$force
-    if (( ! needs_install )); then
-      for name in "${install_names[@]}"; do
-        [[ -d "$AGENT_SKILLS_CANONICAL_DIR/$name" ]] || { needs_install=1; break; }
-      done
-    fi
-
-    if (( ! needs_install )); then
-      managed_names+=("${install_names[@]}")
-      print "install-skills: уже установлено: $source"
-      continue
-    fi
-
-    print "install-skills: загрузка: $source"
-    acquisition_stage_skills "$stage_dir" "$source" "${install_names[@]}"
-
-    for name in "${install_names[@]}"; do
-      [[ -d "$stage_dir/.agents/skills/$name" ]] || die "install-skills: подготовленный навык не найден: $source#$name"
-      replace_dir "$AGENT_SKILLS_CANONICAL_DIR/$name" "$stage_dir/.agents/skills/$name"
-      managed_names+=("$name")
-    done
   done
+}
+
+if (( ! local_only )); then
+  stage_external_skills
+  agent_skills_append_preserved_bundles managed_names
 fi
 
-# Для OpenCode Rex ставит только общий навык. Команды запуска Codex и Claude задаёт dotfiles.
-if (( $+commands[rex] )) && [[ ! -L "$AGENT_SKILLS_CANONICAL_DIR/rex" ]]; then
-  rex skill setup --agent opencode --session-naming
+# Между публикацией слоя и записью источников возможен сбой. Заранее снимаем
+# отметки только с заменяемых пакетов. Ошибка оставит их для повторной загрузки.
+invalidate_replaced_sources() {
+  local spec saved record name
+  [[ -f "$sources_file" ]] || return 0
+  if (( ! local_only )) && cmp -s "$sources_file" "$tmpdir/sources"; then
+    return 0
+  fi
+  while IFS=$'\t' read -r spec saved; do
+    for record in ${=saved}; do
+      name=${record#!}
+      valid_package_name "$name" || continue 2
+      [[ ! -e "$staged/$name" && ! -L "$staged/$name" ]] || continue 2
+    done
+    print -r -- "$spec"$'\t'"$saved"
+  done < "$sources_file" > "$tmpdir/reusable"
+  publish_generated_file "$tmpdir/reusable" "$sources_file"
+}
+
+# Проверяем изменения метаданных до публикации и учёта контрольных сумм.
+"$repo_root/scripts/sync-skill-discovery" --home "$tmpdir/home" >/dev/null
+invalidate_replaced_sources
+publish_packages "$canonical" "$staged" "$local_only" "${managed_names[@]}"
+if (( ! local_only )); then
+  publish_generated_file "$tmpdir/sources" "$sources_file"
+  if (( $+commands[rex] )) && [[ ! -L "$canonical/rex" ]]; then
+    check_install_paths "$canonical/rex/SKILL.md"
+    run_bounded rex skill setup --agent opencode --session-naming
+  fi
 fi
-
-agent_skills_append_preserved_bundles managed_names
-
-prune_dir_except "$AGENT_SKILLS_CANONICAL_DIR" "${managed_names[@]}"
-
 agent_skills_reconcile_layer
 "$repo_root/scripts/sync-skill-discovery"
-
 print "install-skills: синхронизировано навыков: ${#managed_names[@]}"

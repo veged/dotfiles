@@ -157,7 +157,7 @@ print -r -- "# slides" > "$home_dir/.codex/skills/codex-primary-runtime/slides/S
 mkdir -p "$home_dir/.codex/skills/unmanaged"
 mkdir -p "$home_dir/.claude/skills"
 mkdir -p "$home_dir/.cursor/skills"
-ln -s "$home_dir/.agents/skills/missing" "$home_dir/.claude/skills/stale"
+ln -s "$home_dir/.agents/skills/stale" "$home_dir/.claude/skills/stale"
 
 cat > "$bin_dir/rex" <<'EOF'
 #!/usr/bin/env zsh

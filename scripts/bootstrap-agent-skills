@@ -6,15 +6,15 @@ set -euo pipefail
 repo_root=${0:A:h:h}
 SCRIPT_NAME=bootstrap-agent-skills
 source "$repo_root/scripts/lib/install-common.zsh"
+source "$repo_root/scripts/lib/skill-acquisition.zsh"
 source "$repo_root/scripts/lib/agent-skills-layer.zsh"
 
 usage() {
   cat <<'EOF'
-Usage: ./scripts/bootstrap-agent-skills
+Использование: ./scripts/bootstrap-agent-skills
 
-Projects the canonical ~/.agents/skills layer into assistant-specific discovery
-directories (~/.claude/skills, ~/.codex/skills, ~/.cursor/skills) and migrates
-known shared bundles from ~/.codex/skills into the canonical layer when needed.
+Создаёт ссылки из ~/.claude/skills, ~/.codex/skills и ~/.cursor/skills
+на ~/.agents/skills, при необходимости переносит туда общие пакеты Codex.
 EOF
 }
 
@@ -25,13 +25,14 @@ while (( $# > 0 )); do
       exit 0
       ;;
     *)
-      die "bootstrap-agent-skills: unknown argument: $1"
+      die "bootstrap-agent-skills: неизвестный параметр: $1"
       ;;
   esac
 done
 
 require_commands diff jq ugrep
+acquisition_skill_specs "$repo_root/ai/skills/skills.json" >/dev/null
 
 agent_skills_reconcile_layer
 
-print "bootstrap-agent-skills: projected canonical skills"
+print "bootstrap-agent-skills: ссылки на навыки обновлены"

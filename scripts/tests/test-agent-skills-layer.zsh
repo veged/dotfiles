@@ -59,12 +59,13 @@ print -r -- "keep" > "$home_dir/.codex/skills/unmanaged/value.txt"
 mkdir -p "$tmp_root/cursor-internal/arc"
 print -r -- "keep" > "$tmp_root/cursor-internal/arc/value.txt"
 ln -s "$tmp_root/cursor-internal/arc" "$home_dir/.cursor/skills/arc"
-ln -s "$home_dir/.agents/skills/missing" "$home_dir/.cursor/skills/stale"
+ln -s "$home_dir/.agents/skills/stale" "$home_dir/.cursor/skills/stale"
+ln -s "$home_dir/.agents/skills/missing" "$home_dir/.cursor/skills/alias"
 
 mkdir -p "$home_dir/.claude/skills/local-one"
 print -r -- "# local-one" > "$home_dir/.claude/skills/local-one/SKILL.md"
 
-ln -s "$home_dir/.agents/skills/missing" "$home_dir/.claude/skills/stale"
+ln -s "$home_dir/.agents/skills/stale" "$home_dir/.claude/skills/stale"
 
 typeset -Ua managed_names
 managed_names=(local-one)
@@ -87,6 +88,7 @@ assert_path_exists "$home_dir/.codex/skills/unmanaged/value.txt" "unmanaged code
 assert_symlink_target "$home_dir/.cursor/skills/arc" "$tmp_root/cursor-internal/arc" "unmanaged cursor symlink"
 assert_not_exists "$home_dir/.claude/skills/stale" "stale claude projection"
 assert_not_exists "$home_dir/.cursor/skills/stale" "stale cursor projection"
+assert_symlink_target "$home_dir/.cursor/skills/alias" "$home_dir/.agents/skills/missing" "личный псевдоним"
 
 agent_skills_reconcile_layer
 

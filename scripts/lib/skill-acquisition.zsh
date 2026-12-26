@@ -1,174 +1,89 @@
-acquisition_json_array_from_args() {
-  jq -n --args '$ARGS.positional' "$@"
-}
+# Одним проходом проверяем весь реестр. Для установщиков отдаём поля и
+# каноническую спецификацию одной строкой. В именах и путях нет табуляции.
+acquisition_registry() {
+  local registry=$1 kind=$2 format=${3:-json}
+  [[ -f "$registry" ]] || die "$SCRIPT_NAME: отсутствует реестр $registry"
 
-acquisition_skill_selection_json() {
-  local value_json=$1
-  local label=$2
-  local value_type value install_all skills_json exclude_json negative_count positive_count
-
-  value_type=$(jq -r 'type' <<<"$value_json")
-  install_all=false
-  skills_json='[]'
-  exclude_json='[]'
-
-  case "$value_type" in
-    string)
-      value=$(jq -r '.' <<<"$value_json")
-      if [[ "$value" == "*" ]]; then
-        install_all=true
-      elif [[ "$value" == !* ]]; then
-        [[ "$value" != "!" ]] || die "$SCRIPT_NAME: empty excluded skill name for $label"
-        install_all=true
-        exclude_json=$(acquisition_json_array_from_args "${value#!}")
+  jq -rs --arg kind "$kind" --arg format "$format" --arg home "$HOME" \
+    --arg base "${ACQUISITION_SOURCE_BASE_DIR:-$PWD}" '
+    def name:
+      if type == "string" and test("\\A[A-Za-z0-9][A-Za-z0-9_.-]*\\z")
+      then . else error("Недопустимое имя пакета или навыка: \(.)") end;
+    def source:
+      if type != "string" or length == 0 or test("[[:cntrl:]]")
+      then error("Недопустимый источник: \(.)") else . end
+      | split("#") as $parts
+      | if ($parts|length) > 2 or $parts[0] == "" then error("Некорректный источник: \(.)") else . end
+      | ($parts[0] |
+         if startswith("/") or contains("://") then .
+         elif . == "~" or startswith("~/") then $home + .[1:]
+         elif startswith("./") or startswith("../") then
+           reduce (($base + "/" + .) | split("/")[]) as $part
+             ([]; if $part == "" or $part == "." then .
+                  elif $part == ".." then .[:-1] else . + [$part] end)
+           | "/" + join("/")
+         else "https://github.com/" + . end) as $uri
+      | if $parts[1] == null then $uri else
+          ($parts[1] | split(":")) as $fragment
+          | if (($fragment[0] // "") | test("\\A[0-9a-fA-F]{40}\\z") | not)
+            then error("source revision must be a full commit SHA: \(.)") else . end
+          | ($fragment[1:] | join(":")) as $path
+          | if ($fragment|length) > 1 and ($path == "" or ($path | split("/") | any(. == "" or . == "." or . == "..")))
+            then error("Недопустимый подкаталог источника: \(.)") else . end
+          | $uri + "#" + ($fragment[0]|ascii_downcase) + (if $path == "" then "" else ":" + $path end)
+        end;
+    def selection($label):
+      if . == "*" then {install_all:true, skills:[], exclude:[]}
       else
-        skills_json=$(acquisition_json_array_from_args "$value")
-      fi
-      ;;
-    array)
-      jq -e 'all(.[]; type == "string")' <<<"$value_json" >/dev/null \
-        || die "$SCRIPT_NAME: invalid skill list for $label"
-
-      negative_count=$(jq '[.[] | select(startswith("!"))] | length' <<<"$value_json")
-      positive_count=$(jq '[.[] | select(startswith("!") | not)] | length' <<<"$value_json")
-
-      if (( negative_count && positive_count )); then
-        die "$SCRIPT_NAME: cannot mix included and excluded skills for $label"
-      fi
-
-      if (( negative_count )); then
-        jq -e 'all(.[]; . != "!")' <<<"$value_json" >/dev/null \
-          || die "$SCRIPT_NAME: empty excluded skill name for $label"
-        install_all=true
-        exclude_json=$(jq -c 'map(.[1:])' <<<"$value_json")
+        if type == "string" then [.] elif type == "array" and all(.[]; type == "string") then .
+        else error("invalid skill selection for \($label)") end
+        | if length == 0 then error("empty skill list for \($label)")
+          elif any(. == "!") then error("empty excluded skill name for \($label)")
+          elif all(startswith("!")) then {install_all:true, skills:[], exclude:map(.[1:]|name)}
+          elif any(startswith("!")) then error("cannot mix included and excluded skills for \($label)")
+          else {install_all:false, skills:map(name), exclude:[]} end
+      end;
+    if length != 1 or (.[0]|type) != "object" then error("Ожидался один JSON-объект") else .[0] end
+    | to_entries[]
+    | if $kind == "skills" then
+        (.key|source) as $source
+        | {source:$source} + (.value|selection("source: " + $source))
       else
-        skills_json=$(jq -c '.' <<<"$value_json")
-      fi
-      ;;
-    *)
-      die "$SCRIPT_NAME: invalid skill selection for $label"
-      ;;
-  esac
-
-  jq -cn \
-    --argjson install_all "$install_all" \
-    --argjson skills "$skills_json" \
-    --argjson exclude "$exclude_json" \
-    '{install_all: $install_all, skills: $skills, exclude: $exclude}'
+        (.key|name) as $name
+        | if ($name|ascii_downcase) == "cache" or ($name|ascii_downcase) == "dotfiles-local"
+          then error("Зарезервированное имя плагина: \($name)") else . end
+        | .value | if type == "string" then {source:.} else . end
+        | if type != "object" or .source == null then error("missing source for plugin: \($name)")
+          elif has("kind") and .kind != "skills" and .kind != "plugin"
+          then error("Некорректный тип плагина: \($name)") else . end
+        | {name:$name, source:(.source|source), selection_explicit:has("skills")}
+          + (if has("skills") then .skills else "*" end | selection("plugin: " + $name))
+      end
+    | if $format == "fields" then
+        [(.name // "-"), .source, (.selection_explicit // false), .install_all,
+         (.skills|join(" ")), (.exclude|join(" ")), (to_entries|sort_by(.key)|from_entries|tojson)] | join("\t")
+      else tojson end
+  ' "$registry"
 }
 
 acquisition_skill_specs() {
-  local registry_path=$1
-  local entry source selection_json install_all skills_json exclude_json
-
-  [[ -f "$registry_path" ]] || return 0
-
-  for entry in "${(@f)$(jq -c 'to_entries[]' "$registry_path")}"; do
-    source=$(normalize_source "$(jq -r '.key' <<<"$entry")") || return 1
-    selection_json=$(acquisition_skill_selection_json "$(jq -c '.value' <<<"$entry")" "source: $source")
-    install_all=$(jq -r '.install_all' <<<"$selection_json")
-    skills_json=$(jq -c '.skills' <<<"$selection_json")
-    exclude_json=$(jq -c '.exclude' <<<"$selection_json")
-
-    if [[ "$install_all" == false ]] && ! jq -e 'length > 0' <<<"$skills_json" >/dev/null; then
-      die "$SCRIPT_NAME: empty skill list for source: $source"
-    fi
-
-    jq -cn \
-      --arg source "$source" \
-      --argjson install_all "$install_all" \
-      --argjson skills "$skills_json" \
-      --argjson exclude "$exclude_json" \
-      '{source: $source, install_all: $install_all, skills: $skills, exclude: $exclude}'
-  done
+  acquisition_registry "$1" skills "${2:-json}"
 }
 
 acquisition_plugin_specs() {
-  local registry_path=$1
-  local entry name value_type source source_spec legacy_kind skills_type install_all skills_json exclude_json selection_json selection_explicit
-
-  [[ -f "$registry_path" ]] || die "$SCRIPT_NAME: missing plugin registry: $registry_path"
-
-  for entry in "${(@f)$(jq -c 'to_entries[]' "$registry_path")}"; do
-    name=$(jq -r '.key' <<<"$entry")
-    value_type=$(jq -r '.value | type' <<<"$entry")
-    install_all=false
-    skills_json='[]'
-    exclude_json='[]'
-    selection_explicit=false
-
-    case "$value_type" in
-      string)
-        source=$(normalize_source "$(jq -r '.value' <<<"$entry")") || return 1
-        install_all=true
-        ;;
-      object)
-        source_spec=$(jq -er '.value.source' <<<"$entry" 2>/dev/null) || die "$SCRIPT_NAME: missing source for plugin: $name"
-        source=$(normalize_source "$source_spec") || return 1
-        if jq -e '.value | has("kind")' <<<"$entry" >/dev/null; then
-          legacy_kind=$(jq -r '.value.kind' <<<"$entry")
-          [[ "$legacy_kind" == "skills" || "$legacy_kind" == "plugin" ]] \
-            || die "$SCRIPT_NAME: invalid legacy plugin kind for $name: $legacy_kind"
-        fi
-
-        if jq -e '.value | has("skills")' <<<"$entry" >/dev/null; then
-          selection_explicit=true
-          skills_type=$(jq -r 'if .value.skills == null then "null" else (.value.skills | type) end' <<<"$entry")
-          case "$skills_type" in
-            string|array)
-              selection_json=$(acquisition_skill_selection_json "$(jq -c '.value.skills' <<<"$entry")" "plugin: $name")
-              install_all=$(jq -r '.install_all' <<<"$selection_json")
-              skills_json=$(jq -c '.skills' <<<"$selection_json")
-              exclude_json=$(jq -c '.exclude' <<<"$selection_json")
-              ;;
-            *)
-              die "$SCRIPT_NAME: invalid skills spec for plugin: $name"
-              ;;
-          esac
-        else
-          install_all=true
-        fi
-        ;;
-      *)
-        die "$SCRIPT_NAME: invalid plugin source spec: $name"
-        ;;
-    esac
-
-    if [[ "$install_all" == false ]] && ! jq -e 'length > 0' <<<"$skills_json" >/dev/null; then
-      die "$SCRIPT_NAME: empty skill list for plugin: $name"
-    fi
-
-    jq -cn \
-      --arg name "$name" \
-      --arg source "$source" \
-      --argjson install_all "$install_all" \
-      --argjson selection_explicit "$selection_explicit" \
-      --argjson skills "$skills_json" \
-      --argjson exclude "$exclude_json" \
-      '{name: $name, source: $source, selection_explicit: $selection_explicit, install_all: $install_all, skills: $skills, exclude: $exclude}'
-  done
+  acquisition_registry "$1" plugins "${2:-json}"
 }
 
 acquisition_spec_skills() {
-  local spec_json=$1
-
-  jq -r '.skills[]' <<<"$spec_json"
-}
-
-acquisition_spec_excluded_skills() {
-  local spec_json=$1
-
-  jq -r '.exclude[]?' <<<"$spec_json"
+  jq -r '.skills[]' <<<"$1"
 }
 
 acquisition_stage_skills() {
-  local stage_dir=$1
-  local source=$2
+  local stage_dir=$1 source=$2
   shift 2
 
   mkdir -p "$stage_dir"
-  # Pinned and explicit git sources are materialized directly. Legacy unpinned
-  # GitHub shorthands stay on the skills CLI for backwards compatibility.
+  # Сокращённые имена GitHub без SHA по-прежнему разбирает утилита skills.
   if [[ "$source" == *'#'* || "$source" == *.git || ( "$source" == *://* && "$source" != https://github.com/* ) ]]; then
     stage_skills_git "$stage_dir" "$source" "$@"
   else
@@ -177,20 +92,14 @@ acquisition_stage_skills() {
 }
 
 acquisition_staged_skill_paths() {
-  local stage_dir=$1
-
-  staged_skill_paths "$stage_dir"
+  staged_skill_paths "$1"
 }
 
 acquisition_has_selected_skills() {
-  local skills_root=$1
+  local skills_root=$1 skill_name
   shift
-
-  local skill_name
-
   for skill_name in "$@"; do
-    [[ -d "$skills_root/$skill_name" ]] || return 1
+    [[ -f "$skills_root/$skill_name/SKILL.md" ]] || return 1
   done
-
   return 0
 }

@@ -418,8 +418,8 @@ assert_not_exists "$opencode_skills_dir/retired/old" "устаревшая сс�
 assert_path_exists "$opencode_commands_dir/presentation-craft/local.md" "личная команда OpenCode"
 [[ "$(<"$opencode_toml_wrapper")" == "моя версия" ]] || fail "личная команда OpenCode затёрта обёрткой TOML"
 assert_not_exists "$opencode_skills_dir/stale-plugin" "OpenCode projection of a package removed from the registry"
-assert_not_exists "$opencode_skills_dir/presentation-craft/stale-skill" "stale OpenCode skill projection"
-assert_not_exists "$home_dir/.codex/plugins/dotfiles-local/stale" "stale plugin"
+assert_path_exists "$opencode_skills_dir/presentation-craft/stale-skill" "личный каталог OpenCode"
+assert_path_exists "$home_dir/.codex/plugins/dotfiles-local/stale" "каталог без записи об установке"
 assert_not_exists "$excluded_plugin_dir/skills/beta" "stale excluded plugin skill"
 assert_path_exists "$linked_plugin_dir/knowledge-notes/shared.md" "plugin-root bundle after resync"
 ugrep -Fq "previous-version" "$home_dir/.codex/plugins/dotfiles-local/broken-remote/preserved.txt" \
@@ -449,4 +449,83 @@ assert_not_exists "$claude_project_kit/stale-file" "stale file in Claude project
 assert_path_exists "$claude_plugins_dir/remote-deck/.codex-plugin/plugin.json" "Claude copy of the dev override"
 assert_not_exists "$claude_plugins_dir/remote-deck/.git" "VCS directory in Claude projection"
 
+fixture_install() {
+  PATH="$bin_dir:$PATH" HOME="$home_dir" zsh "$fixture_root/scripts/install-plugins"
+}
+fixture_reject() {
+  if fixture_install > "$tmp_root/invalid" 2>&1; then
+    fail "небезопасная установка не остановлена"
+  fi
+  tail -n 1 "$tmp_root/invalid"
+  assert_path_exists "$project_kit_dir/tokens/colors.json" "прежняя версия пакета"
+  assert_path_exists "$linked_plugin_dir/commands/principles.toml" "прежняя команда"
+}
+registry="$fixture_root/ai/plugins/plugins.json"
+mv "$registry" "$tmp_root/old-registry"
+fixture_reject
+for bad in '{' '{"../cache":"./project-kit"}' '{"cache":"./project-kit"}' '{"ok":{"source":"./project-kit","skills":["../other"]}}'; do
+  print -r -- "$bad" > "$registry"
+  fixture_reject
+done
+
+print '{"presentation-craft":"./local-plugin-root"}' > "$registry"
+print 'prompt = [' > "$local_plugin_root/commands/invalid.toml"
+fixture_reject
+mv "$local_plugin_root/commands/invalid.toml" "$tmp_root/invalid.toml"
+print 'Личные данные' > "$tmp_root/notes"
+ln -s "$tmp_root/notes" "$local_plugin_root/.dotfiles-spec"
+fixture_reject
+[[ "$(<"$tmp_root/notes")" == 'Личные данные' ]] || fail "запись в цель ссылки"
+mv "$local_plugin_root/.dotfiles-spec" "$tmp_root/link"
+
+# Неполное переопределение не публикуется. Его ссылка и старый личный каталог остаются.
+mkdir -p "$home_dir/.codex/plugins/incomplete" "$tmp_root/work"
+print 'Личный файл' > "$home_dir/.codex/plugins/incomplete/notes"
+ln -s "$tmp_root/work" "$home_dir/.codex/plugins/dotfiles-local/incomplete"
+ln -s "$tmp_root/work" "$home_dir/.cursor/plugins/local/incomplete"
+print '{"presentation-craft":"./local-plugin-root","incomplete":"./project-kit"}' > "$registry"
+mv "$opencode_toml_wrapper" "$tmp_root/custom-wrapper"
+for command_name in edited retired legacy; do
+  cp "$local_plugin_root/commands/principles.toml" "$local_plugin_root/commands/$command_name.toml"
+done
+fixture_install
+assert_path_exists "$opencode_toml_wrapper" "воссозданная команда"
+assert_symlink_target "$home_dir/.codex/plugins/dotfiles-local/incomplete" "$tmp_root/work" "переопределение без манифеста"
+assert_not_exists "$cursor_project_kit" "устаревшая ссылка Cursor"
+assert_path_exists "$home_dir/.codex/plugins/incomplete/notes" "личный каталог Codex"
+assert_path_exists "$remote_plugin_dir/.codex-plugin/plugin.json" "подмена выбывшего пакета"
+
+# Заголовок остаётся на месте, но пользователь дописал текст. Даже правка
+# только завершающего перевода строки отличает файл от нашей обёртки.
+wrapper_dir="$opencode_commands_dir/presentation-craft"
+print 'Личная правка' >> "$wrapper_dir/edited.md"
+print >> "$wrapper_dir/retired.md"
+cp "$wrapper_dir/"{edited,retired,legacy}.md "$tmp_root/"
+mv "$opencode_commands_dir/.dotfiles-wrappers" "$tmp_root/wrappers"
+ugrep -v '^presentation-craft/legacy\.md' "$tmp_root/wrappers" > "$opencode_commands_dir/.dotfiles-wrappers"
+mv "$local_plugin_root/commands/retired.toml" "$tmp_root/retired.toml"
+for command_name in edited principles legacy; do
+  print -rl -- 'description = "Новое описание"' 'prompt = "Команда"' > "$local_plugin_root/commands/$command_name.toml"
+done
+fixture_install
+ugrep -Fq 'Новое описание' "$opencode_toml_wrapper" || fail "неизменённая обёртка не обновилась"
+for command_name in edited retired legacy; do
+  cmp "$wrapper_dir/$command_name.md" "$tmp_root/$command_name.md" || fail "заменена личная или неучтённая обёртка"
+done
+mv "$local_plugin_root/commands" "$tmp_root/saved-commands"
+mv "$local_plugin_root/skills" "$tmp_root/saved-skills"
+fixture_install
+assert_not_exists "$opencode_toml_wrapper" "удалена последняя команда TOML"
+assert_not_exists "$opencode_commands_dir/presentation-craft/deck.md" "удалена последняя команда Markdown"
+assert_not_exists "$opencode_skills_dir/presentation-craft/presentation" "удалён последний навык"
+assert_path_exists "$opencode_commands_dir/presentation-craft/local.md" "личная команда после обновления"
+print '{}' > "$registry"
+fixture_install
+assert_not_exists "$linked_plugin_dir" "снятый с публикации неизменённый пакет"
+assert_symlink_target "$home_dir/.cursor/plugins/local/incomplete" "$tmp_root/work" "альтернативная ссылка Cursor"
+assert_path_exists "$opencode_commands_dir/presentation-craft/local.md" "личная команда после снятия пакета"
+for command_name in edited retired legacy; do
+  cmp "$wrapper_dir/$command_name.md" "$tmp_root/$command_name.md" || fail "удалена личная или неучтённая обёртка"
+done
+jq -e '.plugins == []' "$marketplace_path" >/dev/null
 print "test-plugin-layering: ok"
