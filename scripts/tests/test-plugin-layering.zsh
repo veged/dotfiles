@@ -342,6 +342,31 @@ assert_symlink_target "$cursor_project_kit" "$project_kit_dir" "Cursor project-k
   || fail "Claude projection must be a real directory inside the marketplace"
 assert_path_exists "$claude_project_kit/tokens/colors.json" "Claude project-kit copy"
 
+# Проекция OpenCode: навыки и команды Markdown — симлинки на копию Claude, команды TOML — обёртка над исходником.
+opencode_skills_dir="$home_dir/.config/opencode/skills"
+opencode_commands_dir="$home_dir/.config/opencode/commands"
+assert_symlink_target "$opencode_skills_dir/presentation-craft/presentation" \
+  "$claude_plugins_dir/presentation-craft/skills/presentation" "OpenCode skill projection"
+assert_symlink_target "$opencode_skills_dir/project-kit/design-kit" \
+  "$claude_project_kit/.claude/skills/design-kit" "OpenCode skill projection through the skills symlink"
+assert_symlink_target "$opencode_commands_dir/presentation-craft/deck.md" \
+  "$claude_plugins_dir/presentation-craft/commands/deck.md" "OpenCode Markdown command projection"
+assert_symlink_target "$opencode_commands_dir/remote-deck/remote.md" "$claude_plugins_dir/remote-deck/commands/remote.md" \
+  "OpenCode command projection of a remote plugin"
+opencode_toml_wrapper="$opencode_commands_dir/presentation-craft/principles.md"
+[[ -f "$opencode_toml_wrapper" && ! -L "$opencode_toml_wrapper" ]] || fail "TOML command wrapper must be a generated file"
+ugrep -Fq 'description: "Применить персональные инженерные принципы"' "$opencode_toml_wrapper" \
+  || fail "TOML command wrapper lost the description"
+ugrep -Fq 'исполни значение `prompt` как шаблон команды' "$opencode_toml_wrapper" \
+  || fail "TOML command wrapper must defer to the source prompt"
+ugrep -Fq "$claude_plugins_dir/presentation-craft/commands/principles.toml" "$opencode_toml_wrapper" \
+  || fail "TOML command wrapper must point at the source command"
+ugrep -Fq '/presentation-craft/principles' "$opencode_toml_wrapper" \
+  || fail "TOML command wrapper must name the OpenCode command"
+assert_not_exists "$opencode_commands_dir/presentation-craft/principles.toml" "raw TOML is not an OpenCode command"
+[[ "$(<"$opencode_skills_dir/.dotfiles-plugins")" == *$'\npresentation-craft\n'* ]] \
+  || fail "OpenCode projection must record managed packages"
+
 jq -e '.name == "sample"' "$plugin_dir/.codex-plugin/plugin.json" >/dev/null
 jq -e '.repository == "https://github.com/example/source"' "$plugin_dir/.codex-plugin/plugin.json" >/dev/null
 jq -e '.plugins[0].name == "sample"' "$marketplace_path" >/dev/null
@@ -380,7 +405,20 @@ print -r -- "previous-version" > "$home_dir/.codex/plugins/dotfiles-local/broken
 print -r -- "previous-spec" > "$home_dir/.codex/plugins/dotfiles-local/broken-remote/.dotfiles-spec"
 mkdir -p "$excluded_plugin_dir/skills/beta"
 print -r -- "# stale beta" > "$excluded_plugin_dir/skills/beta/SKILL.md"
+mkdir -p "$opencode_skills_dir/stale-plugin" "$opencode_skills_dir/presentation-craft/stale-skill"
+mkdir -p "$opencode_skills_dir/retired"
+print -r -- "мой навык" > "$opencode_skills_dir/retired/notes.md"
+ln -s "$claude_plugins_dir/retired/skills/old" "$opencode_skills_dir/retired/old"
+print -r -- "моя команда" > "$opencode_commands_dir/presentation-craft/local.md"
+print -r -- "моя версия" > "$opencode_toml_wrapper"
+print -rl -- presentation-craft stale-plugin retired > "$opencode_skills_dir/.dotfiles-plugins"
 PATH="$bin_dir:$PATH" HOME="$home_dir" zsh "$fixture_root/scripts/install-plugins"
+assert_path_exists "$opencode_skills_dir/retired/notes.md" "личный файл выбывшего пакета OpenCode"
+assert_not_exists "$opencode_skills_dir/retired/old" "устаревшая ссылка выбывшего пакета OpenCode"
+assert_path_exists "$opencode_commands_dir/presentation-craft/local.md" "личная команда OpenCode"
+[[ "$(<"$opencode_toml_wrapper")" == "моя версия" ]] || fail "личная команда OpenCode затёрта обёрткой TOML"
+assert_not_exists "$opencode_skills_dir/stale-plugin" "OpenCode projection of a package removed from the registry"
+assert_not_exists "$opencode_skills_dir/presentation-craft/stale-skill" "stale OpenCode skill projection"
 assert_not_exists "$home_dir/.codex/plugins/dotfiles-local/stale" "stale plugin"
 assert_not_exists "$excluded_plugin_dir/skills/beta" "stale excluded plugin skill"
 assert_path_exists "$linked_plugin_dir/knowledge-notes/shared.md" "plugin-root bundle after resync"

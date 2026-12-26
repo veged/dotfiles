@@ -37,6 +37,7 @@ Instruction id — это filename без `.md`; projected files использ�
 * `~/.agents/plugins/dotfiles-local/` — общая Claude/Cursor-проекция составных пакетов
 * `~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills` — assistant-specific discovery-слои, symlink-и на `~/.agents/skills`
 * `~/.codex/plugins/dotfiles-local/*` — локальные bundle-ы плагинов Codex
+* `~/.config/opencode/skills/<пакет>/<навык>` и `~/.config/opencode/commands/<пакет>/<команда>.md` — проекция пакетов для OpenCode: навыки и Markdown-команды симлинками на копию Claude, TOML-команды — обёрткой, которая читает исходный TOML. Команды вызываются как `/presentation-craft/slide`
 * `~/.claude/CLAUDE.md` — тонкая обёртка, импортирующая общий слой
 * `~/.cursor/rules/dotfiles.mdc` — генерируемая проекция общего слоя для Cursor
 * live MCP-конфиги (`~/.claude/settings.json`, `~/.codex/config.toml`, `~/.cursor/mcp.json`, `~/.config/opencode/opencode.jsonc`) — generated outputs. Персональные значения приходят из env или системного хранилища через `./scripts/personal`; `ELIZA_TOKEN` обновляется из OAuth client credentials в shell-профиле
@@ -47,7 +48,7 @@ Instruction id — это filename без `.md`; projected files использ�
 ## Скрипты
 
 * `./scripts/install-skills` — синхронизирует `~/.agents/skills` и publish-ит его в discovery-слои
-* `./scripts/install-plugins` — инвентаризирует полные source tree и строит проекции для Codex, Claude Code и Cursor
+* `./scripts/install-plugins` — инвентаризирует полные source tree и строит проекции для Codex, Claude Code, Cursor и OpenCode
 * `./scripts/install-mcp` — ставит локальные MCP runtime-ы и материализует live-конфиги
 * `./scripts/install-blender-extensions` — ставит в Blender дополнение MCP, парное серверу `blender` из `ai/mcp.json`, включает нужный ему сетевой доступ (`use_online_access`) и ставит MPFB из официального каталога расширений. Сам `userpref.blend` в репозитории не хранится: это двоичный файл со всеми настройками Blender
 * `./scripts/bootstrap-agent-skills` — projection `~/.agents/skills → ~/.claude/skills, ~/.codex/skills, ~/.cursor/skills`, вызывается из `install-skills`, напрямую обычно не нужен
