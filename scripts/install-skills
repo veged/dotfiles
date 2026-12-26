@@ -215,6 +215,11 @@ if [[ -f "$registry_path" ]]; then
   done
 fi
 
+# Для OpenCode Rex ставит только общий навык. Команды запуска Codex и Claude задаёт dotfiles.
+if (( $+commands[rex] )) && [[ ! -L "$AGENT_SKILLS_CANONICAL_DIR/rex" ]]; then
+  rex skill setup --agent opencode --session-naming
+fi
+
 agent_skills_append_preserved_bundles managed_names
 
 prune_dir_except "$AGENT_SKILLS_CANONICAL_DIR" "${managed_names[@]}"

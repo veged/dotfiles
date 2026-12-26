@@ -50,6 +50,10 @@
       path: scripts/remark
     ~/.local/bin/openspec:
       path: scripts/openspec
+    ~/.local/bin/rex:
+      path: /Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex
+      if: test -d /Applications/Rex.app && ! command -v rex >/dev/null
+      relink: false
     ~/.config/fabric/codex-bridge.mjs:
       path: fabric/codex-bridge.mjs
     ~/.config/fabric/README.md:

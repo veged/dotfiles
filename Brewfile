@@ -54,6 +54,8 @@ cask "fontforge"
 cask "keycastr"
 cask "kitty"
 cask "iterm2"
+# Не заменяем Rex, установленный из дистрибутива разработчика.
+cask "rex-app" if !File.directory?("/Applications/Rex.app") || File.directory?("#{HOMEBREW_PREFIX}/Caskroom/rex-app")
 cask "linearmouse"
 cask "macfuse"
 cask "hiddenbar"

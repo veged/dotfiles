@@ -7,6 +7,7 @@ typeset -ga AGENT_SKILLS_SHARED_BUNDLE_NAMES
 
 AGENT_SKILLS_SHARED_BUNDLE_NAMES=(
   codex-primary-runtime
+  rex
 )
 
 agent_skills_layer_init() {

@@ -54,6 +54,7 @@ ai/skills/
 * конфликт имён между внешними источниками — жёсткая ошибка
 * источник с commands, manifests или общими ресурсами регистрируется целиком в `plugins.json`, а не разрезается на отдельные skills
 * `./scripts/bootstrap-agent-skills` при необходимости мигрирует `codex-primary-runtime` из `~/.codex/skills` в канонический слой, обычно вызывается из `install-skills`
+* Встроенный навык Rex устанавливает сама утилита `rex`. При полной синхронизации `install-skills` выбирает `--agent opencode`, чтобы получить общий навык в `~/.agents/skills/rex` без изменения настроек клиентов. Claude Code, Codex и Cursor получают обычные ссылки на него. Если утилита временно недоступна, установленный навык сохраняется. Команды `SessionStart` хранятся в `claude/.settings.template.json` и `codex/hooks.json`.
 
 ## Установка
 

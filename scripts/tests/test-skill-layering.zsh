@@ -159,7 +159,21 @@ mkdir -p "$home_dir/.claude/skills"
 mkdir -p "$home_dir/.cursor/skills"
 ln -s "$home_dir/.agents/skills/missing" "$home_dir/.claude/skills/stale"
 
+cat > "$bin_dir/rex" <<'EOF'
+#!/usr/bin/env zsh
+set -eu
+[[ "$*" == "skill setup --agent opencode --session-naming" ]] || exit 1
+mkdir -p "$HOME/.agents/skills/rex"
+print -r -- "# Rex" > "$HOME/.agents/skills/rex/SKILL.md"
+EOF
+chmod +x "$bin_dir/rex"
+
 PATH="$bin_dir:$PATH" HOME="$home_dir" zsh "$fixture_root/scripts/install-skills"
+
+assert_path_exists "$home_dir/.agents/skills/rex/SKILL.md" "встроенный навык Rex"
+for client in .claude .codex .cursor; do
+  assert_symlink_target "$home_dir/$client/skills/rex" "$home_dir/.agents/skills/rex" "проекция Rex для $client"
+done
 
 assert_path_exists "$home_dir/.agents/skills/local-one" "канонический локальный навык"
 assert_symlink_target "$home_dir/.agents/skills/linked-one" "$linked_skill_source" "ссылка канонического локального навыка"
@@ -221,5 +235,6 @@ assert_symlink_target "$home_dir/.codex/skills/direct-bootstrap" "$home_dir/.age
 assert_symlink_target "$home_dir/.cursor/skills/direct-bootstrap" "$home_dir/.agents/skills/direct-bootstrap" "прямая проекция Cursor"
 
 assert_path_exists "$home_dir/.agents/skills/codex-primary-runtime/slides/SKILL.md" "сохранённый канонический пакет"
+assert_path_exists "$home_dir/.agents/skills/rex/SKILL.md" "навык Rex после повторной синхронизации"
 
 print "test-skill-layering: ok"

@@ -69,9 +69,12 @@ ln -s "$home_dir/.agents/skills/missing" "$home_dir/.claude/skills/stale"
 typeset -Ua managed_names
 managed_names=(local-one)
 
+mkdir -p "$home_dir/.agents/skills/rex"
+print -r -- "# Rex" > "$home_dir/.agents/skills/rex/SKILL.md"
 agent_skills_append_preserved_bundles managed_names
 
 [[ " ${managed_names[*]} " == *" codex-primary-runtime "* ]] || fail "preserved bundle was not appended"
+[[ " ${managed_names[*]} " == *" rex "* ]] || fail "установленный навык Rex не защищён от очистки"
 
 agent_skills_reconcile_layer
 
