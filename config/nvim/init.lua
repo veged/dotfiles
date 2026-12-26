@@ -46,8 +46,8 @@ keymapN{
   N = { '<Plug>(highlight-current-n-N)', 'Previous search highlight' } }
 
 -- Natural arrows in command mode
-for k, pum in pairs({ Left = 'Up', Right = 'Down', Up = 'Left', Down = 'Right' }) do
-  k = '<' .. k .. '>'
+for key, pum in pairs({ Left = 'Up', Right = 'Down', Up = 'Left', Down = 'Right' }) do
+  local k = '<' .. key .. '>'
   keymapC(
     k,
     function() return vim.fn.pumvisible() == 1 and '<' .. pum .. '>' or k end,

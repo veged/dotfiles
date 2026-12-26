@@ -10,6 +10,10 @@ if not vim.uv.fs_stat(lazypath) then
     '--branch=stable',
     lazypath,
   })
+  if vim.v.shell_error ~= 0 then
+    vim.notify('Не удалось установить lazy.nvim', vim.log.levels.ERROR)
+    return
+  end
 end
 o.rtp:prepend(lazypath)
 
@@ -19,6 +23,20 @@ autocmd('VimEnter', function(data)
     Snacks.explorer()
   end
 end)
+
+local function eliza_url(route)
+  -- Фильтр Git заменяет полное имя переменной при выгрузке файла.
+  local host = vim.env['ELIZA_' .. 'API_HOST']
+  local token = vim.env.ELIZA_TOKEN
+  if not host or not host:match('^[%w.-]+$') or host:find('%.%.')
+      or host:find('^[.-]') or host:find('[.-]$') or host:find('%.%-') or host:find('%-%.')
+      or not token or token == '' or token:find('[%s%c]') then
+    return nil
+  end
+  return 'https://' .. host .. route
+end
+
+local avante_url = eliza_url('/raw/anthropic')
 
 return require('lazy').setup({
   {
@@ -226,8 +244,10 @@ return require('lazy').setup({
     opts = {      surrounds = {
         ['~'] = {
           add = function()
+            local language = require('nvim-surround.config').get_input('Язык: ')
+            if language == nil then return end
             return {
-              { '```' .. require('nvim-surround.config').get_input('Language: ') or '' .. '\n' },
+              { '```' .. language .. '\n' },
               { '\n```' },
             }
           end,
@@ -848,21 +868,25 @@ return require('lazy').setup({
       },
       adapters = {
         opts = {
-          allow_insecure = true,
+          allow_insecure = false,
           language = 'ru'
         },
         custom_anthropic = function()
+          local url = assert(eliza_url('/anthropic/v1/messages'), 'Укажите узел и токен ELIZA')
           return require('codecompanion.adapters').extend('anthropic', {
             name = 'custom',
-            url = 'http://ELIZA_API_HOST/anthropic/v1/messages',
+            url = url,
+            env = { api_key = 'ELIZA_TOKEN' },
             schema = {
               model = { default = 'claude-sonnet-4-6' }
             }
           })
         end,
         custom_deepseek = function()
+          local url = assert(eliza_url('/together/v1/chat/completions'), 'Укажите узел и токен ELIZA')
           return require('codecompanion.adapters').extend('openai_compatible', {
-            url = 'http://ELIZA_API_HOST/together/v1/chat/completions',
+            url = url,
+            env = { api_key = 'ELIZA_TOKEN' },
             schema = {
               model = { default = 'deepseek-ai/deepseek-r1' },
             },
@@ -878,6 +902,7 @@ return require('lazy').setup({
 
   {
     'yetone/avante.nvim',
+    cond = avante_url ~= nil,
     event = 'VeryLazy',
     version = '*',
     opts = {
@@ -893,7 +918,8 @@ return require('lazy').setup({
       },
       providers = {
         claude = {
-          endpoint = 'https://ELIZA_API_HOST/raw/anthropic',
+          endpoint = avante_url,
+          api_key_name = 'ELIZA_TOKEN',
           model = 'claude-sonnet-4-6',
           disable_tools = true,
           timeout = 240000,
