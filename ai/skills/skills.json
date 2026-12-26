@@ -1,5 +1,4 @@
 {
-  "vercel-labs/agent-browser#acbc22bdc5d4f6c5a88d97d4a4745d3c5eb0591f": "agent-browser",
   "vercel-labs/skills#a4d243c3d4f86cdf9385dd1b6a0733f6937e70b5": "*",
   "slidevjs/slidev#050ba85bb2c99961d86bb352c2f8ba4034fb4d09": "*",
   "mattpocock/skills#6acc160e4e0cd062dbbbd7a1b26ae92855edf07e:skills/engineering": [
