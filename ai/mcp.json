@@ -8,33 +8,6 @@
       "env": "BTT_MCP_TOKEN"
     }
   },
-  "fff": {
-    "enabled": true,
-    "transport": "local",
-    "command": "$HOME/.local/bin/fff-mcp",
-    "args": [],
-    "install": {
-      "kind": "command",
-      "argv": [
-        "/bin/sh",
-        "-lc",
-        "tmp=\"$(mktemp)\" && gh api repos/dmtrKovalenko/fff.nvim/contents/install-mcp.sh?ref=3a0ce85c54875563bc55888b6b9829b44aeca911 --jq '.content' | base64 -d > \"$tmp\" && bash \"$tmp\" && rm -f \"$tmp\""
-      ],
-      "check_path": "$HOME/.local/bin/fff-mcp"
-    },
-    "clients": {
-      "codex": {
-        "enabled": false
-      },
-      "claude": {
-        "allow_tools": [
-          "mcp__fff__find_files",
-          "mcp__fff__grep",
-          "mcp__fff__multi_grep"
-        ]
-      }
-    }
-  },
   "sourcecraft": {
     "enabled": true,
     "transport": "remote",
@@ -165,6 +138,23 @@
         "git+https://projects.blender.org/lab/blender_mcp.git@2cea8d566dde07fbac28a61d698909d69724e853#subdirectory=mcp"
       ],
       "check_path": "$HOME/.local/bin/blender-mcp"
+    }
+  },
+  "sculta": {
+    "enabled": true,
+    "transport": "local",
+    "command": "$HOME/.local/bin/sculta-mcp",
+    "args": [],
+    "install": {
+      "kind": "command",
+      "argv": [
+        "timeout",
+        "120",
+        "/bin/sh",
+        "-ec",
+        "installer=$(gh api -H 'Accept: application/vnd.github.raw+json' 'repos/wrong-nebula/sculta/contents/scripts/install.sh?ref=72f85d57e766fcaab7cf7d23e638c77cd653566a') && SCULTA_VERSION=v0.4.7 /bin/sh -c \"$installer\""
+      ],
+      "check_path": "$HOME/.local/bin/sculta-mcp"
     }
   }
 }
