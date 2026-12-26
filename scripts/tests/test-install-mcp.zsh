@@ -465,6 +465,17 @@ if HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" --check >/dev/null 2
   fail "--check unexpectedly passed with drifted generated files"
 fi
 
+# Одна ошибка не скрывает остальные: --check проверяет всё и печатает итог по всем неудачам.
+jq '.mcp.servers.btt.url = "http://127.0.0.1:1/mcp"' "$opencode_config_path" > "$opencode_config_path.tmp"
+mv "$opencode_config_path.tmp" "$opencode_config_path"
+if check_output=$(HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" --check 2>&1); then
+  fail "--check unexpectedly passed with two drifted generated files"
+fi
+grep -Fq 'FAIL  ~/.cursor/mcp.json' <<<"$check_output" || fail "--check must report the cursor drift"
+grep -Fq 'FAIL  ~/.config/opencode/opencode.jsonc' <<<"$check_output" || fail "--check must report the opencode drift alongside the cursor drift"
+grep -Fq 'проверок не прошло 2 из 7' <<<"$check_output" || fail "--check must summarize all failed checks"
+grep -Fq 'ok    ~/.codex/config.toml' <<<"$check_output" || fail "--check must list passed checks"
+
 HOME="$home_dir" zsh "$fixture_root/scripts/install-mcp" --sync-only
 rm -f "$fixture_runtime_path"
 

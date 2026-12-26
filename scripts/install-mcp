@@ -68,7 +68,8 @@ if [[ ! -f "$claude_plugins_catalog_path" ]]; then
 fi
 
 normalized_manifest_path=$(mktemp "${TMPDIR:-/tmp}/mcp-manifest.XXXXXX")
-trap 'rm -f "$normalized_manifest_path"' EXIT
+check_tmpdir=''
+trap 'rm -f "$normalized_manifest_path"; [[ -z "$check_tmpdir" ]] || rm -rf "$check_tmpdir"' EXIT
 
 jq --arg home "$render_home" '
   def expand_home_path:
@@ -362,41 +363,83 @@ check_generated_file() {
   diff -u "$expected_path" "$live_path"
 }
 
+# Запускает проверку, печатает одну строку результата и собирает неудачи в итог: одна ошибка не скрывает остальные.
+check_report() {
+  local label=$1
+  shift
+
+  local output
+  CHECK_TOTAL=$((CHECK_TOTAL + 1))
+  if output=$("$@" 2>&1); then
+    print -r -- "ok    $label"
+  else
+    CHECK_FAILED=$((CHECK_FAILED + 1))
+    CHECK_FAILED_LABELS+=("$label")
+    print -u2 -- "FAIL  $label"
+    print -u2 -- "$output"
+  fi
+}
+
+# Файлы, которые клиент переписывает сам (форматирование, порядок ключей), сравниваются как JSON, а не побайтно.
+check_generated_json() {
+  local expected_path=$1
+  local live_path=$2
+  local key=$3
+
+  [[ -f "$live_path" ]] || die "install-mcp: missing generated file: $live_path"
+  diff -u -L "expected $live_path" -L "live $live_path" \
+    <(jq -S "$key" "$expected_path") <(jq -S "$key" "$live_path")
+}
+
 check_generated_files() {
-  local tmpdir tmp_home
+  local tmp_home
 
-  tmpdir=$(make_tmpdir install-mcp-check)
+  [[ -z "$check_tmpdir" ]] || rm -rf "$check_tmpdir"
+  check_tmpdir=$(make_tmpdir install-mcp-check)
+  tmp_home="$check_tmpdir/home"
 
-  (
-    trap 'rm -rf "$tmpdir"' EXIT
-    tmp_home="$tmpdir/home"
+  mkdir -p \
+    "$tmp_home/.cursor" \
+    "$tmp_home/.claude" \
+    "$tmp_home/.codex" \
+    "$tmp_home/.config/opencode"
 
-    mkdir -p \
-      "$tmp_home/.cursor" \
-      "$tmp_home/.claude" \
-      "$tmp_home/.codex" \
-      "$tmp_home/.config/opencode"
+  if [[ -f "$opencode_config_path" ]]; then
+    cp "$opencode_config_path" "$tmp_home/.config/opencode/opencode.jsonc"
+  fi
 
-    if [[ -f "$opencode_config_path" ]]; then
-      cp "$opencode_config_path" "$tmp_home/.config/opencode/opencode.jsonc"
-    fi
+  if [[ -f "$claude_user_path" ]]; then
+    cp "$claude_user_path" "$tmp_home/.claude.json"
+  fi
 
-    if [[ -f "$claude_user_path" ]]; then
-      cp "$claude_user_path" "$tmp_home/.claude.json"
-    fi
+  if [[ -f "$codex_config_path" ]]; then
+    cp "$codex_config_path" "$tmp_home/.codex/config.toml"
+  fi
 
-    if [[ -f "$codex_config_path" ]]; then
-      cp "$codex_config_path" "$tmp_home/.codex/config.toml"
-    fi
+  # Ожидаемый вид собирается в отдельном HOME с теми же путями, что и в живом файле.
+  DOTFILES_RENDER_HOME="$HOME" HOME="$tmp_home" zsh "$repo_root/scripts/install-mcp" --sync-only >/dev/null
 
-    DOTFILES_RENDER_HOME="$HOME" HOME="$tmp_home" zsh "$repo_root/scripts/install-mcp" --sync-only >/dev/null
+  check_report "~/.cursor/mcp.json" check_generated_file "$tmp_home/.cursor/mcp.json" "$cursor_manifest_path"
+  check_report "~/.claude/settings.json" check_generated_json "$tmp_home/.claude/settings.json" "$claude_settings_path" .
+  check_report "~/.codex/config.toml" check_generated_toml "$tmp_home/.codex/config.toml" "$codex_config_path"
+  check_report "~/.config/opencode/opencode.jsonc" check_generated_file "$tmp_home/.config/opencode/opencode.jsonc" "$opencode_config_path"
+  check_report "~/.claude.json mcpServers" check_generated_json "$tmp_home/.claude.json" "$claude_user_path" .mcpServers
+}
 
-    check_generated_file "$tmp_home/.cursor/mcp.json" "$cursor_manifest_path"
-    check_generated_file "$tmp_home/.claude/settings.json" "$claude_settings_path"
-    check_generated_toml "$tmp_home/.codex/config.toml" "$codex_config_path"
-    check_generated_file "$tmp_home/.config/opencode/opencode.jsonc" "$opencode_config_path"
-    check_generated_file "$tmp_home/.claude.json" "$claude_user_path"
-  )
+check_all() {
+  CHECK_TOTAL=0
+  CHECK_FAILED=0
+  CHECK_FAILED_LABELS=()
+
+  check_report "инструкции (все проекции)" instruction_projection_check "$repo_root"
+  check_report "локальные MCP runtime-ы" check_local_tools
+  check_generated_files
+
+  if (( CHECK_FAILED > 0 )); then
+    print -u2 -- "install-mcp --check: проверок не прошло $CHECK_FAILED из $CHECK_TOTAL: ${CHECK_FAILED_LABELS[*]}"
+    return 1
+  fi
+  print "install-mcp --check: все проверки пройдены ($CHECK_TOTAL)"
 }
 
 case "$mode" in
@@ -405,10 +448,8 @@ case "$mode" in
     exit 0
     ;;
   --check)
-    instruction_projection_check "$repo_root"
-    check_local_tools
-    check_generated_files
-    exit 0
+    check_all
+    exit $?
     ;;
 esac
 

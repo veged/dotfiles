@@ -253,17 +253,60 @@ instruction_projection_sync() {
   instruction_projection_sync_cursor "$root"
 }
 
+instruction_projection_check_part() {
+  local part=$1
+  local root=${2:A}
+
+  case "$part" in
+    live-files)
+      instruction_projection_check_live_files "$root"
+      ;;
+    claude)
+      instruction_projection_render_claude "$root" \
+        | instruction_projection_check_file "$(instruction_projection_claude_path "$root")"
+      ;;
+    opencode)
+      instruction_projection_render_opencode "$root" \
+        | instruction_projection_check_file "$(instruction_projection_opencode_path "$root")"
+      ;;
+    agents)
+      instruction_projection_render_agents "$root" \
+        | instruction_projection_check_file "$(instruction_projection_agents_path "$root")"
+      ;;
+    cursor)
+      instruction_projection_render_cursor "$root" \
+        | instruction_projection_check_file "$(instruction_projection_cursor_path)"
+      ;;
+    *)
+      die "instruction-projection: unknown check part: $part"
+      ;;
+  esac
+}
+
+# Проверяет все проекции и печатает итог: одна ошибка не скрывает остальные.
 instruction_projection_check() {
   local root=${1:A}
+  local part label output failed=0
+  local -a failed_parts
 
   instruction_projection_requirements
-  instruction_projection_check_live_files "$root"
-  instruction_projection_render_claude "$root" \
-    | instruction_projection_check_file "$(instruction_projection_claude_path "$root")"
-  instruction_projection_render_opencode "$root" \
-    | instruction_projection_check_file "$(instruction_projection_opencode_path "$root")"
-  instruction_projection_render_agents "$root" \
-    | instruction_projection_check_file "$(instruction_projection_agents_path "$root")"
-  instruction_projection_render_cursor "$root" \
-    | instruction_projection_check_file "$(instruction_projection_cursor_path)"
+  for part in live-files claude opencode agents cursor; do
+    case "$part" in
+      live-files) label="инструкции: симлинки ~/.agents/instructions" ;;
+      claude) label="инструкции: claude/CLAUDE.md" ;;
+      opencode) label="инструкции: config/opencode/.opencode.template.jsonc" ;;
+      agents) label="инструкции: codex/AGENTS.md" ;;
+      cursor) label="инструкции: ~/.cursor/rules/dotfiles.mdc" ;;
+    esac
+    if output=$(instruction_projection_check_part "$part" "$root" 2>&1); then
+      print -r -- "ok    $label"
+    else
+      failed=$((failed + 1))
+      failed_parts+=("$label")
+      print -u2 -- "FAIL  $label"
+      print -u2 -- "$output"
+    fi
+  done
+
+  (( failed == 0 )) || die "instruction-projection: проверок не прошло: $failed из 5: ${failed_parts[*]}"
 }
