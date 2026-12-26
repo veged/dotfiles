@@ -403,7 +403,8 @@ mkdir -p "$opencode_dir"
 jq '
   def cursor_base($server):
     {
-      type: (($server.clients // {} | .cursor // {} | .type) // "streamable-http"),
+      # Cursor CLI отклоняет весь mcp.json, если встречает тип streamable-http.
+      type: ($server.clients.cursor.type | if . == null or . == "streamable-http" then "http" else . end),
       url: $server.url,
       disabled: ($server.enabled | not),
       headers: (

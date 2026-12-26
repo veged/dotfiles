@@ -275,6 +275,8 @@ done < <(jq -r '.plugins[].name' "$fixture_claude_marketplace_path")
 [[ "$(jq -r '.mcpServers["practicum-mcp"].url' "$cursor_manifest_path")" == "https://practicum-student-mcp-testing.common-stands.praktikum.yandex.ru/mcp" ]] || fail "unexpected practicum-mcp url"
 [[ "$(jq -r '.mcpServers.sourcecraft.url' "$cursor_manifest_path")" == "https://api.sourcecraft.tech/mcp" ]] || fail "unexpected sourcecraft url"
 [[ "$(jq -r '.mcpServers.sourcecraft.type' "$cursor_manifest_path")" == "sse" ]] || fail "unexpected sourcecraft type"
+jq -e '.mcpServers | .btt.type == "http" and .["sourcecraft-enterprise"].type == "http"' "$cursor_manifest_path" >/dev/null \
+  || fail "Cursor CLI не распознаёт тип удалённого сервера"
 [[ "$(jq -r '.mcpServers.sourcecraft.headers.Authorization' "$cursor_manifest_path")" == 'Bearer ${env:SOURCECRAFT_PAT}' ]] || fail "unexpected sourcecraft auth header"
 grep -Fq 'personality = "pragmatic"' "$codex_config_path" || fail "missing codex personality"
 if grep -Fq '[mcp_servers.fixture-runtime]' "$codex_config_path"; then
