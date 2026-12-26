@@ -37,6 +37,10 @@
       path: claude/CLAUDE.md
     ~/.codex/AGENTS.md:
       path: codex/AGENTS.md
+    ~/.codex/hooks.json:
+      path: codex/hooks.json
+    ~/.codex/chat-title-prompt.md:
+      path: codex/chat-title-prompt.md
     ~/.agents/instructions/:
       glob: true
       path: ai/instructions/*.md
