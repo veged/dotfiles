@@ -109,7 +109,7 @@ ug -n -I --hidden 'OLD_NAME|OLD_EMAIL|OLD_TOKEN_FRAGMENT' README.md home ai code
 * основной редактор — `neovim` с конфигурацией на Lua
 * основная тема — Catppuccin с автопереключением по системной теме macOS
 
-Подробные инструкции для AI лежат в `claude/CLAUDE.md` и `codex/AGENTS.md`.
+Порядок установки новых компонентов в этом репозитории описан в [AGENTS.md](AGENTS.md). Общие инструкции для всех проектов собираются из [ai/instructions/](ai/instructions/).
 
 ## Лицензия
 
