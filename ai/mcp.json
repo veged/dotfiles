@@ -64,6 +64,11 @@
     "transport": "remote",
     "url": "https://practicum-student-mcp-testing.common-stands.praktikum.yandex.ru/mcp"
   },
+  "pada-fonts": {
+    "enabled": true,
+    "transport": "remote",
+    "url": "https://pada-fonts-mcp.perasperagram.workers.dev/mcp"
+  },
   "tracker": {
     "enabled": false,
     "transport": "local",
