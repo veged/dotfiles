@@ -70,3 +70,5 @@ OpenCode наследует `permissions.allow` из шаблона Claude. `Ba
 ## Blender
 
 `./scripts/install-blender-extensions` ставит дополнение для сервера `blender` из `ai/mcp.json`, включает `use_online_access` и устанавливает MPFB из официального каталога. Файл `userpref.blend` содержит все личные настройки Blender и остаётся вне репозитория.
+
+Для экспериментов с фигурами в Blender 5 запусти отдельно `./scripts/install-blender-extensions --gnm`. Этот режим ставит [GNM Character Studio](https://github.com/Naberus-Games/GNMCharacterStudio) и [GNM Body v4](https://huggingface.co/google/gnm-v4/tree/main/v4_0) рядом с MPFB. Перед установкой расширения скрипт сохраняет копию настроек рядом с `userpref.blend`. В окне 3D-вида нажми `N` и открой вкладку **GNM Studio**. Для фигуры в полный рост выбери **Body**. Отдельная модель головы и дополнительный сервер MCP для этого не нужны.
