@@ -44,6 +44,7 @@
   "~/arcadia/ai/artifacts/skills/skill-store/store": "store",
   "~/arcadia/ai/artifacts/skills/skill-store/datalens": "datalens",
   "~/arcadia/ai/artifacts/skills/skill-store/practicum-presentation": "practicum-presentation",
+  "~/arcadia/ai/artifacts/skills/skill-store/ruslop": "ruslop",
   "~/arcadia/ai/artifacts/skills/skill-store/survey-insights": "survey-insights",
   "~/arcadia/ai/artifacts/skills/teams/techplatform/arc-code-search": "*",
   "ssh://ssh.sourcecraft.dev/veged/slidev-theme-practicum.git#588ec50a03b24cc6212443c9606ee1809940bbb9": "slidev-practicum"
