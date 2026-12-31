@@ -1,0 +1,22 @@
+{
+  "name": "@veged/typography",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Базовая русская типографика обычного текста и текстовых узлов HTML",
+  "license": "MIT",
+  "type": "module",
+  "exports": "./typography.mjs",
+  "bin": {
+    "typography": "./cli.mjs"
+  },
+  "files": [
+    "typography.mjs",
+    "cli.mjs"
+  ],
+  "scripts": {
+    "test": "node --test typography.test.mjs cli.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

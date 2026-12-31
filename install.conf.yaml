@@ -45,6 +45,10 @@
       path: tools/remark/remarkrc.json
     ~/.local/bin/remark:
       path: scripts/remark
+    ~/.local/bin/typography:
+      path: tools/typography/cli.mjs
+    ~/.local/share/typography:
+      path: tools/typography
     ~/.local/bin/openspec:
       path: scripts/openspec
     ~/.local/bin/rex:

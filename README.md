@@ -69,6 +69,7 @@ ug -n -I --hidden 'OLD_NAME|OLD_EMAIL|OLD_TOKEN_FRAGMENT' README.md home ai code
 | `personal.required`               | Хранилище секретов               | Имена персональных переменных                                       |
 | `personal.required.yandex-tokens` | Хранилище секретов               | Имена сервисных токенов для `scripts/yandex-tokens`                 |
 | `scripts/*`                       | —                                | Установка и синхронизация настроек                                  |
+| `tools/typography/`               | `~/.local/bin`, `~/.local/share` | Базовая типографика русского текста и HTML                          |
 
 Чтобы добавить новый конфигурационный файл, обычно достаточно положить его в нужную папку.
 
@@ -86,6 +87,10 @@ ug -n -I --hidden 'OLD_NAME|OLD_EMAIL|OLD_TOKEN_FRAGMENT' README.md home ai code
 | `cd`           | `zoxide` | Быстрая навигация по истории         |
 | `awk` для JSON | `jq`     | Работа с JSON без лишних пайпов      |
 | —              | `yq`     | Работа с YAML, JSON, XML, CSV и TOML |
+
+## Типографика текста
+
+В чате вызови [`$typography`](ai/skills/typography/SKILL.md) для базовой типографики или [`$editorial`](ai/skills/editorial/SKILL.md) для полной вычитки. Оба навыка используют [`tools/typography`](tools/typography/README.md). Для скриптов доступны команда `typography`, функция `typographText` для строк и `typographElement` для HTML.
 
 ## Особенности `zsh`
 
